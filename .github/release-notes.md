@@ -1,11 +1,12 @@
 ## Easy Game Developer
 
 ### Descargas
-- **PC (Windows) — Instalador**: `EasyGameDeveloper-…-Windows-Instalador.exe` (asistente con accesos directos en el escritorio y el menú Inicio).
+- **PC (Windows) — Instalador**: `EasyGameDeveloper-…-Windows-Instalador.exe` (asistente con accesos directos en el escritorio y el menú Inicio). Los proyectos se guardan en `Documentos/Easy Game Developer/proyectos`.
 - **PC (Windows) — Portable**: `EasyGameDeveloper-…-Windows-Portable.exe` (se abre sin instalar).
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🛠️ **Arreglado**: la app instalada se quedaba en el splash y la ventana salía vacía (faltaban los cargadores 3D de three.js en el paquete). Si algo impide arrancar, ahora se ve el motivo en vez de quedarse colgada.
 - 💿 **Instalador para Windows** con los logos de EGD y Nerds in Room, en español, eligiendo carpeta y con accesos directos. Icono de EGD en la app.
 - 🦴 **Huesos**: colocación automática mucho mejor (cadera por la entrepierna, codos, muñecas, rodillas y tobillos centrados en el brazo/pierna; ya no se salen del cuerpo por armas o mochilas).
 - 🦴 Se ve **en vivo** lo que mueve cada hueso (colores) mientras colocas los puntos o cambias el alcance.

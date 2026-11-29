@@ -1,6 +1,6 @@
 {
   "name": "easy-game-developer",
-  "version": "0.1.22",
+  "version": "0.1.23",
   "description": "Easy Game Developer - motor de juegos 3D con terrenos modulares (Electron + three.js)",
   "main": "main.js",
   "scripts": {
@@ -66,6 +66,17 @@
       ],
       "language": "3082",
       "artifactName": "EasyGameDeveloper-${version}-Windows-Instalador.exe"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "node_modules/three",
+        "to": "three",
+        "filter": [
+          "package.json",
+          "build/**/*",
+          "examples/jsm/**/*"
+        ]
+      }
+    ]
   }
 }

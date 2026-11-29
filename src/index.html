@@ -8,6 +8,27 @@
   <title>Easy Game Developer</title>
   <link rel="icon" type="image/png" href="assets/egd-logo.png">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    // Si el editor no llega a arrancar (falta un archivo, error al cargar), el splash no se queda colgado:
+    // se abre igualmente y la ventana enseña qué ha fallado en vez de quedarse vacía.
+    (function () {
+      var shown = false;
+      function fail(msg) {
+        if (shown || window.app) return; shown = true;
+        try { window.egd && window.egd.launcher && window.egd.launcher.ready(); } catch (e) {}
+        var show = function () {
+          var d = document.createElement('div');
+          d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#101217;color:#e8eaef;font:14px system-ui;display:flex;align-items:center;justify-content:center;padding:30px;text-align:center';
+          d.innerHTML = '<div><h2>No se pudo iniciar el editor</h2><p style="color:#98a1b3;max-width:640px">' + String(msg).replace(/[<&]/g, '') + '</p><p style="color:#98a1b3">Prueba a reinstalar Easy Game Developer. Si sigue pasando, envía este mensaje.</p></div>';
+          document.body.appendChild(d);
+        };
+        if (document.body) show(); else addEventListener('DOMContentLoaded', show);
+      }
+      addEventListener('error', function (e) { if (!window.app) fail((e.message || 'Error') + (e.filename ? ' (' + e.filename.split('/').slice(-3).join('/') + ')' : '')); }, true);
+      addEventListener('unhandledrejection', function (e) { if (!window.app) fail(e.reason && e.reason.message || e.reason); });
+      setTimeout(function () { if (!window.app) fail('El editor tarda demasiado en cargar.'); }, 45000);
+    })();
+  </script>
   <script type="importmap">
     { "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }
   </script>
@@ -85,6 +106,6 @@
     <div id="console-body"></div>
   </div>
   <div id="toast-host"></div>
-  <script type="module" src="app.js?v=0.1.22"></script>
+  <script type="module" src="app.js?v=0.1.23"></script>
 </body>
 </html>

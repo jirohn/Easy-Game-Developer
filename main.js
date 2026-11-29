@@ -1,5 +1,6 @@
 // Easy Game Developer - proceso principal de Electron
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, session, protocol, net } = require('electron');
+const { pathToFileURL, fileURLToPath } = require('url');
 const path = require('path');
 const fs = require('fs');
 
@@ -125,6 +126,18 @@ app.whenReady().then(async () => {
   // Limpia solo la caché de recursos (JS/CSS). NO borra localStorage ni IndexedDB:
   // ahí viven los proyectos, ajustes y partidas guardadas del usuario.
   try { await session.defaultSession.clearCache(); } catch { /* sin caché que limpiar */ }
+  // En la app instalada three.js va aparte (resources/three): el instalador quita las carpetas «examples»
+  // de node_modules y ahí están los cargadores de modelos. Las peticiones a node_modules/three se sirven desde allí.
+  if (app.isPackaged) {
+    const threeRes = path.join(process.resourcesPath, 'three');
+    protocol.handle('file', (req) => {
+      let p = '';
+      try { p = fileURLToPath(req.url); } catch { /* url rara */ }
+      const m = /[\\/]node_modules[\\/]three[\\/](.*)$/.exec(p);
+      if (m) return net.fetch(pathToFileURL(path.join(threeRes, m[1])).toString(), { bypassCustomProtocolHandlers: true });
+      return net.fetch(req, { bypassCustomProtocolHandlers: true });
+    });
+  }
   const splash = createSplash();
   const main = createWindow();
   const mainReady = new Promise((resolve) => {
@@ -397,7 +410,7 @@ ipcMain.handle('map:open', async () => {
 const exporter = require('./exporter');
 const github = require('./github');
 const ENGINE_DIR = path.join(__dirname, 'src', 'engine');
-const THREE_DIR = path.join(__dirname, 'node_modules', 'three');
+const THREE_DIR = app.isPackaged ? path.join(process.resourcesPath, 'three') : path.join(__dirname, 'node_modules', 'three');
 
 ipcMain.handle('project:export', async (_e, { json, name, assets, branding }) => {
   const r = await dialog.showOpenDialog(win, {
