@@ -268,3 +268,13 @@ Un modelo con **todo lo suyo** en un solo archivo: tipo, altura, escala, orienta
 - Las partículas con tasa enorme ya no pueden atascar un fotograma.
 - Una cinemática con una pregunta/acción que no termina se libera a los 3 minutos.
 - El temporizador del agente se detiene también si falla.
+
+## Proyectos .gdeg y compilación automática (v0.1.21)
+
+- Los juegos se guardan como **`.gdeg`** (GDE Game, texto JSON por dentro, con la carpeta `assets/` y `maps/` al lado). Los proyectos `.json` / `.egd.json` antiguos se siguen abriendo; al guardarlos se escriben como `.gdeg` junto al original.
+- **Abrir** y **Nuevo** muestran la ventana del inicio: splash, plantillas, proyectos recientes (también los de otras carpetas) y «Cargar desde carpeta».
+- Al **salir**, abrir o crear otro proyecto con cambios sin guardar aparece el aviso: Guardar / No guardar / Cancelar.
+- En la versión instalada (.exe) los proyectos van a `Documentos/Easy Game Developer/proyectos`.
+- **Huesos**: zonas de cada hueso en vivo, manos/pies con menos alcance, colocación por la forma del cuerpo y edición posterior («Actualizar huesos de este modelo»).
+- **Release automática**: `.github/workflows/release.yml` compila para **Windows (.exe portable)** y **Android (.apk)** y publica la release `v<versión de package.json>` cada vez que llega a `main` una versión nueva. Las novedades salen de `.github/release-notes.md`.
+- `npm run build:web` genera en `www/` la versión web del editor (la que usa la app de Android).

@@ -1,16 +1,46 @@
 {
   "name": "easy-game-developer",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "description": "Easy Game Developer - motor de juegos 3D con terrenos modulares (Electron + three.js)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dev": "electron . --dev"
+    "dev": "electron . --dev",
+    "dist:win": "electron-builder --win portable --publish never",
+    "build:web": "node tools/build-web.mjs"
   },
   "dependencies": {
     "three": "^0.170.0"
   },
   "devDependencies": {
-    "electron": "^33.0.0"
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.24.0"
+  },
+  "build": {
+    "appId": "com.nerdsinroom.easygamedeveloper",
+    "productName": "Easy Game Developer",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "ai.js",
+      "exporter.js",
+      "github.js",
+      "model-search.js",
+      "package.json",
+      "src/**/*",
+      "maps/**/*",
+      "herramientas/**/*",
+      "pencil/**/*"
+    ],
+    "win": {
+      "target": "portable"
+    },
+    "portable": {
+      "artifactName": "EasyGameDeveloper-${version}-Windows.exe"
+    }
   }
 }

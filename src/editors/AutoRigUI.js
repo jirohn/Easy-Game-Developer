@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { el, section, row, button, check, hint, help, slider, num } from '../ui/ui.js';
-import { RIG_MARKERS, MARKER_RADII, markerRadius, markerCoverage, worldVertices, mirrorId, guessMarkers, centerDepth, buildSkeleton, autoRig, detectFacing } from '../engine/AutoRig.js';
+import { RIG_MARKERS, MARKER_RADII, markerRadius, boneZones, worldVertices, mirrorId, guessMarkers, centerDepth, buildSkeleton, autoRig, detectFacing } from '../engine/AutoRig.js';
 import { withLoading } from '../ui/Loading.js';
 import { ModelCache } from '../engine/ModelSystem.js';
 import { visibleBox } from '../engine/MeshCollider.js';
@@ -22,6 +22,8 @@ export class AutoRigUI {
     this.halo = null;
     this.coverage = null;
     this.coverageCount = 0;
+    this.showZones = true;
+    this._zt = 0;
     this.ray = new THREE.Raycaster();
     const cv = ed.app.engine.canvas;
     cv.addEventListener('pointerdown', (e) => {
@@ -42,6 +44,7 @@ export class AutoRigUI {
     if (this.ed.dyn?.painting) this.ed.dyn.setPainting(false);
     this.ed.dyn?.showAll();   // los huesos se hacen para todo el modelo
     this.active = true;
+    this._modelId = this.model?.id;
     this._poseForRig(true);
     if (!this.ed.rig) return;   // la reconstrucción cambió de rig
     const rig = this.ed.rig;
@@ -102,7 +105,7 @@ export class AutoRigUI {
   }
 
   auto() {
-    this.M = centerDepth(this.ed.rig.root, guessMarkers(this.ed.rig.root, this.facing));
+    this.M = centerDepth(this.ed.rig.root, guessMarkers(this.ed.rig.root, this.facing), this.pts);
     if (this.spheres) this._sync();
   }
 
@@ -138,7 +141,10 @@ export class AutoRigUI {
     this.halo.visible = false;
     this.group.add(this.halo);
     // Puntos reales que mueve ese hueso (se recalculan al cambiar el radio).
-    this.coverage = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: '#7dff9b', size: Math.max(0.006, this.H * 0.012), depthTest: false, transparent: true, opacity: 0.9 }));
+    // Zonas de los huesos en vivo: cada punto de la piel con el color de los huesos que lo mueven.
+    this.coverage = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ vertexColors: true, size: Math.max(0.006, this.H * 0.011), depthTest: true, depthFunc: THREE.LessEqualDepth, transparent: true, opacity: 0.95 }));
+    // un pelo hacia la cámara para que la piel no los tape (como un «polygon offset» para puntos)
+    this.coverage.material.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  gl_Position.z -= 0.004 * gl_Position.w;'); };
     this.coverage.renderOrder = 997;
     this.coverage.frustumCulled = false;
     this.group.add(this.coverage);
@@ -160,6 +166,7 @@ export class AutoRigUI {
       this._sync();
     });
     this._sync();
+    this._coverage();
   }
 
   _sync() {
@@ -168,6 +175,19 @@ export class AutoRigUI {
     for (const [k, p] of Object.entries(S.parent)) pts.push(S.P[p], S.P[k]);
     this.lines.geometry.setFromPoints(pts);
     this._updateHalo();
+    this._scheduleZones();
+  }
+
+  // recalcula las zonas mientras se arrastra un punto o se mueve el alcance (como mucho ~14 veces por segundo)
+  _scheduleZones() {
+    if (this._zt || !this.coverage) return;
+    this._zt = requestAnimationFrame(() => {
+      this._zt = 0;
+      const now = performance.now();
+      if (now - (this._zLast || 0) < 70) return this._scheduleZones();
+      this._zLast = now;
+      this._coverage();
+    });
   }
 
   // Bola alámbrica y puntos verdes: lo que abarca el punto seleccionado.
@@ -185,21 +205,23 @@ export class AutoRigUI {
     if (!this.coverage) return;
     this.coverageCount = 0;
     this.coverage.visible = false;
-    if (!this.sel || !this.M[this.sel]) return;
+    if (!this.showZones || !this.M) return this._countText();
     const pts = this.pts?.length ? this.pts : worldVertices(this.ed.rig.root);
     if (!pts.length) return;
     const S = buildSkeleton(this.M);
-    const hits = markerCoverage(pts, S, this.sel, { cx: this.cx, H: this.H, radii: this.radii });
-    this.coverageCount = hits.length;
-    if (!hits.length) return;
-    const arr = new Float32Array(hits.length * 3);
-    for (let i = 0; i < hits.length; i++) { arr[i * 3] = hits[i].x; arr[i * 3 + 1] = hits[i].y; arr[i * 3 + 2] = hits[i].z; }
+    const z = boneZones(pts, S, { cx: this.cx, H: this.H, radii: this.radii, markerId: this.sel || null });
+    this.coverageCount = z.count;
     this.coverage.geometry.dispose();
     this.coverage.geometry = new THREE.BufferGeometry();
-    this.coverage.geometry.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-    const mk = RIG_MARKERS.find((m) => m.id === this.sel);
-    this.coverage.material.color.set(mk?.side === 1 ? '#7ec8ff' : mk?.side === -1 ? '#ff8d98' : '#7dff9b');
+    this.coverage.geometry.setAttribute('position', new THREE.BufferAttribute(z.pos, 3));
+    this.coverage.geometry.setAttribute('color', new THREE.BufferAttribute(z.col, 3));
     this.coverage.visible = true;
+    this._countText();
+  }
+
+  _countText() {
+    if (!this._countEl) return;
+    this._countEl.textContent = this.sel ? `~${this.coverageCount} vértices` : '';
   }
 
   _setRadius(v, done = false) {
@@ -210,11 +232,12 @@ export class AutoRigUI {
     const mid = mirrorId(id);
     if (this.sym && mid) this.radii[mid] = k;
     this._updateHalo();
-    if (done) { this._coverage(); this._save(); this.ed.renderRight(); }
+    if (done) { this._coverage(); this._save(); } else this._scheduleZones();
   }
 
   select(id) {
-    this.sel = id;
+    this.sel = id || null;
+    if (!id) { for (const s of Object.values(this.spheres)) s.scale.setScalar(1); this.tc.detach(); this._updateHalo(); this._coverage(); this.ed.renderRight(); return; }
     for (const [k, s] of Object.entries(this.spheres)) s.scale.setScalar(k === id ? 1.6 : 1);
     this.tc.attach(this.spheres[id]);
     this._updateHalo();
@@ -226,10 +249,12 @@ export class AutoRigUI {
     const inv = this.space.matrixWorld.clone().invert();
     this.model.rigMarkers = Object.fromEntries(Object.entries(this.M).map(([k, p]) => [k, p.clone().applyMatrix4(inv).toArray().map((x) => +x.toFixed(5))]));
     this.model.rigMarkerRadii = { ...this.radii };
+    this.model.rigFacing = this.facing;
     this.ed.app.commit('Puntos del esqueleto');
   }
 
   _clear() {
+    if (this._zt) { cancelAnimationFrame(this._zt); this._zt = 0; }
     if (this.tc) { this.tc.detach(); const h = this.tc.getHelper ? this.tc.getHelper() : this.tc; h.parent?.remove(h); this.tc.dispose(); this.tc = null; }
     if (this.group) { this.group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); this.group.parent?.remove(this.group); this.group = null; }
     this.spheres = null;
@@ -248,23 +273,41 @@ export class AutoRigUI {
   }
 
   // la vista previa se ha rehecho estando en modo huesos: seguimos enseñando la guía sobre el rig nuevo.
-  onPreview() { if (this.active) { this._poseForRig(false); this.pts = worldVertices(this.ed.rig.root); this._build(); if (this.sel) this._coverage(); } }
+  onPreview() {
+    if (this.active && this._modelId !== this.model?.id) { this.active = false; this.sel = null; this._clear(); this.ed.orbit.enabled = true; return; }
+    if (this.active) { this._poseForRig(false); this.pts = worldVertices(this.ed.rig.root); this._build(); if (this.sel) this._coverage(); } }
 
-  async generate() {
+  // inPlace: el modelo ya tiene huesos hechos aquí → se rehacen en él mismo (conserva animaciones y ajustes)
+  async generate(inPlace = false) {
     const ed = this.ed, m = this.model;
     this._save();
     let made = null;
-    await withLoading('Generando huesos', async (L) => {
+    await withLoading(inPlace ? 'Actualizando huesos' : 'Generando huesos', async (L) => {
       try {
         await L.step('Creando el esqueleto…', 0.1);
-        const { buffer } = await autoRig(ed.rig.root, this.space, this.M, { facing: this.facing, radii: this.radii, onStep: (t, k) => L.step(t, k) });
+        const { buffer, markers } = await autoRig(ed.rig.root, this.space, this.M, { facing: this.facing, radii: this.radii, onStep: (t, k) => L.step(t, k) });
         const src = m;
-        made = await ed.importBuffer({ name: src.name + ' (con huesos)', ext: 'glb', buffer }, L);
-        if (made) {
-          made.kind = 'character';
-          made.scale = src.scale; if (src.scaleXYZ) made.scaleXYZ = [...src.scaleXYZ];
-          made.rigFrom = src.id;
-          ed.app.commit('Generar huesos');
+        // los puntos se guardan en el modelo con huesos: al volver a «Huesos» sale tal y como lo dejaste
+        const keep = (t) => {
+          t.rigMarkers = Object.fromEntries(Object.entries(markers).map(([k, p]) => [k, p.toArray().map((x) => +x.toFixed(5))]));
+          t.rigMarkerRadii = { ...this.radii };
+          t.rigFacing = 1;   // el archivo nuevo ya mira hacia delante
+        };
+        if (inPlace) {
+          this.active = false; this.sel = null; this._clear();
+          keep(m);
+          await ed.replaceModelBuffer(m, buffer, L);
+          made = m;
+          ed.app.commit('Actualizar huesos');
+        } else {
+          made = await ed.importBuffer({ name: src.name + ' (con huesos)', ext: 'glb', buffer }, L);
+          if (made) {
+            made.kind = 'character';
+            made.scale = src.scale; if (src.scaleXYZ) made.scaleXYZ = [...src.scaleXYZ];
+            made.rigFrom = src.id;
+            keep(made);
+            ed.app.commit('Generar huesos');
+          }
         }
       } catch (e) {
         ed.app.log('No se pudieron generar los huesos: ' + e.message, 'error');
@@ -277,7 +320,7 @@ export class AutoRigUI {
     this.sel = null;
     this._clear();
     ed.orbit.enabled = true;
-    if (made) ed.app.toast('Modelo con huesos creado: añádele animaciones de Mixamo (Importar animaciones)');
+    if (made) ed.app.toast(inPlace ? 'Huesos actualizados (las animaciones se mantienen)' : 'Modelo con huesos creado: añádele animaciones de Mixamo (Importar animaciones)');
     ed.refresh();
   }
 
@@ -287,7 +330,7 @@ export class AutoRigUI {
     if (!this.active) {
       return section('🦴 Generar huesos', help("**Generar huesos**\nSección de configuración: Generar huesos.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/autorigui-generar-huesos.gif"),
         hint(skinned ? 'Este modelo ya tiene huesos. Puedes generar unos nuevos (se crea una copia «con huesos», el original no cambia).' : 'Este modelo no tiene huesos. Coloca los puntos del cuerpo y se crea el esqueleto (con los nombres de Mixamo) y los pesos de la piel, como en Mixamo.'),
-        button('🦴 Colocar puntos del cuerpo', () => this.start(), 'primary block'),
+        button(m.rigMarkers ? '🦴 Editar los puntos (como los dejaste)' : '🦴 Colocar puntos del cuerpo', () => this.start(), 'primary block'),
         hint('Mejor con el modelo de pie, mirando de frente, con los brazos abiertos (en T o en A).'));
     }
     const list = el('div', { class: 'btn-row', style: { flexWrap: 'wrap' } }, ...RIG_MARKERS.filter((mk) => !this.sym || mk.side >= 0).map((mk) => {
@@ -297,15 +340,19 @@ export class AutoRigUI {
     }));
     const selMk = RIG_MARKERS.find((mk) => mk.id === this.sel);
     const r0 = markerRadius(this.radii, this.sel || 'head');
+    this._countEl = el('b', {}, this.sel ? `~${this.coverageCount} vértices` : '');
+    const zonesRow = row('', check(this.showZones, (v) => { this.showZones = v; this._coverage(); }, 'Ver en vivo lo que mueve cada hueso (colores)'));
     const reach = selMk ? [
       row('Alcance de ' + (this.sym && selMk.side ? selMk.name.replace(' izq.', '') : selMk.name),
         slider(r0, (v, done) => this._setRadius(v, done), { min: 0.15, max: 8, step: 0.05 }),
         num(r0, (v) => this._setRadius(v, true), { min: 0.15, max: 8, step: 0.05 })),
-      hint('La bola alámbrica y los puntos verdes muestran qué mueve este punto (~' + this.coverageCount + ' vértices). Hazla más pequeña para que no coja otras partes o más grande para ampliarla.'),
-    ] : [hint('Selecciona un punto para ver y ajustar su alcance (la bola alámbrica y los puntos verdes).')];
+      el('div', { class: 'hint' }, 'Los puntos de color muestran lo que mueve este punto (', this._countEl, '); en gris lo que no. Hazlo más pequeño para que no coja otras partes o más grande para ampliarlo. Manos, muñecas, pies y tobillos ya cogen menos por defecto.'),
+      el('div', { class: 'btn-row' }, button('Ver todos los huesos', () => this.select(null), 'small')),
+    ] : [hint('Cada color es un hueso: así ves qué parte mueve cada uno mientras colocas los puntos. Selecciona un punto para ver solo lo suyo y ajustar su alcance.')];
     return section('🦴 Generar huesos', help("**Generar huesos**\nSección de configuración: Generar huesos.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/autorigui-generar-huesos.gif"),
       hint('Pincha un punto (o elígelo abajo) y muévelo con las flechas del gizmo hasta su sitio: amarillo = centro, azul = izquierda del personaje, rojo = derecha. Con simetría, al mover uno se mueve también el del otro lado.'),
       list,
+      zonesRow,
       ...reach,
       row('', check(this.sym, (v) => { this.sym = v; this.ed.renderRight(); }, 'Simetría (izquierda = derecha)')),
       row('El modelo mira', el('div', { class: 'btn-row' },
@@ -314,12 +361,13 @@ export class AutoRigUI {
       hint('Se detecta solo (por los pies). Azul siempre es la izquierda del personaje. Si el modelo mira hacia atrás, el modelo nuevo sale girado mirando hacia delante.'),
       el('div', { class: 'btn-row' },
         button('✨ Colocar solos', () => { this.auto(); this._save(); }, 'small'),
-        button('↔ Centrar en el cuerpo', () => { centerDepth(this.ed.rig.root, this.M); this._sync(); this._save(); }, 'small'),
+        button('↔ Centrar en el cuerpo', () => { centerDepth(this.ed.rig.root, this.M, this.pts); this._sync(); this._save(); }, 'small'),
         button('👁 De frente', () => this.front(), 'small'),
         button('👁 De lado', () => { const ed = this.ed, H = this.H; ed.orbit.target.set(this.cx, this.cy ?? H * 0.5, this.cz ?? 0); ed.camera.position.set(this.cx + H * 2.4, (this.cy ?? H * 0.5) + H * 0.05, this.cz ?? 0); ed.orbit.update(); }, 'small')),
       hint('«Centrar en el cuerpo» pone cada punto en el medio del grosor del cuerpo (como hace Mixamo). Revisa de lado que las rodillas, codos y tobillos quedan dentro.'),
       el('div', { class: 'btn-row' },
-        button('✅ Generar esqueleto', () => this.generate(), 'small primary'),
+        m.rigFrom ? button('✅ Actualizar huesos de este modelo', () => this.generate(true), 'small primary', 'Rehace los huesos y pesos en este mismo modelo: conserva sus animaciones y ajustes') : null,
+        button(m.rigFrom ? 'Crear copia nueva' : '✅ Generar esqueleto', () => this.generate(false), 'small' + (m.rigFrom ? '' : ' primary')),
         button('Cancelar', () => this.stop(), 'small')));
   }
 }

@@ -8,6 +8,12 @@ contextBridge.exposeInMainWorld('egd', {
     read: (file) => ipcRenderer.invoke('projects:read', file),
     import: () => ipcRenderer.invoke('projects:import'),
     folder: () => ipcRenderer.invoke('projects:folder'),
+    forget: (file) => ipcRenderer.invoke('projects:forget', file),
+  },
+  // cerrar la app: la interfaz pregunta si hay cambios sin guardar
+  app: {
+    onCloseRequest: (cb) => { const fn = () => cb(); ipcRenderer.on('app:close-request', fn); return () => ipcRenderer.removeListener('app:close-request', fn); },
+    close: (ok) => ipcRenderer.invoke('app:close', ok),
   },
   openProject: () => ipcRenderer.invoke('project:open'),
   readAsset: (projectFile, rel) => ipcRenderer.invoke('asset:read', { projectFile, rel }),

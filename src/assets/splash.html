@@ -93,6 +93,7 @@
       <button class="btn" id="btn-help">Ayuda</button>
       <button class="btn" id="btn-about">Acerca de</button>
       <div class="spacer"></div>
+      <button class="btn" id="btn-browse" title="Abre un juego .gdeg (o un proyecto .json antiguo) de cualquier carpeta">📂 Cargar desde carpeta…</button>
       <button class="btn primary" id="btn-close">Cerrar</button>
     </div>
   </div>
@@ -126,6 +127,7 @@
       btn.onclick = () => choose({ template: btn.dataset.template });
     });
     document.getElementById('btn-close').onclick = () => choose({ dismiss: true });
+    document.getElementById('btn-browse').onclick = () => choose({ browse: true });
 
     document.getElementById('btn-about').onclick = async () => {
       try {
@@ -137,7 +139,7 @@
     };
 
     document.getElementById('btn-help').onclick = () => {
-      openModal('Ayuda', `<p>Desde esta pantalla puedes empezar rápido:</p><ul><li><b>Plantillas</b>: crea un proyecto nuevo con una base lista.</li><li><b>Proyectos recientes</b>: abre un proyecto guardado en la carpeta <code>proyectos</code>.</li><li><b>Cerrar</b>: entra al editor con el último estado/autoguardado.</li></ul><p>Dentro del editor: <b>Ctrl+S</b> guarda, <b>F5</b> juega, y el menú de archivo permite abrir, exportar y configurar.</p>`);
+      openModal('Ayuda', `<p>Desde esta pantalla puedes empezar rápido:</p><ul><li><b>Plantillas</b>: crea un proyecto nuevo con una base lista.</li><li><b>Proyectos recientes</b>: abre un juego guardado (<code>.gdeg</code>) en la carpeta <code>proyectos</code> o abierto hace poco.</li><li><b>Cargar desde carpeta</b>: abre un <code>.gdeg</code> (o un proyecto <code>.json</code> antiguo) de cualquier sitio.</li><li><b>Cerrar</b>: entra al editor con el último estado/autoguardado.</li></ul><p>Dentro del editor: <b>Ctrl+S</b> guarda, <b>F5</b> juega, y el menú de archivo permite abrir, exportar y configurar.</p>`);
     };
 
     async function loadProjects() {
@@ -150,7 +152,7 @@
         projectsEl.innerHTML = list.map((p) => `
           <button class="proj" data-file="${esc(p.file)}" title="${esc(p.file)}">
             ${p.thumb ? `<img class="thumb" src="${p.thumb}" alt="">` : '<div class="noimg">🗂</div>'}
-            <div class="meta"><b>${esc(p.name)}</b><span>${when(p.date)} · ${(p.size / 1048576).toFixed(1)} MB</span></div>
+            <div class="meta"><b>${esc(p.name)}</b><span>${when(p.date)} · ${(p.size / 1048576).toFixed(1)} MB${p.legacy ? ' · JSON' : ''}</span></div>
           </button>`).join('');
         projectsEl.querySelectorAll('[data-file]').forEach((btn) => {
           btn.onclick = () => choose({ file: btn.dataset.file });
@@ -169,7 +171,7 @@
     if (window.egd?.launcher?.onOpen) window.egd.launcher.onOpen(openPanel);
     else setTimeout(openPanel, 1200);
 
-    // NIR logo: animaci?n elegante + sonidito estilo Game Boy
+    // NIR logo: animación elegante + sonidito estilo Game Boy
     function playGbChime() {
       try {
         const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -255,7 +257,7 @@
     }
 
     window.addEventListener('load', () => {
-      // peque?o retardo para que se aprecie la entrada
+      // pequeño retardo para que se aprecie la entrada
       setTimeout(enterNirLogo, 120);
     });
   </script>

@@ -57,6 +57,23 @@ function createWindow() {
     win.webContents.executeJavaScript(`(function(){var e=document.getElementById('app-version');if(e)e.textContent='v${APP_VERSION}';})()`).catch(() => {});
   });
   if (process.argv.includes('--dev')) win.webContents.openDevTools();
+  // Al cerrar: la interfaz pregunta si hay cambios sin guardar (Guardar / No guardar / Cancelar).
+  let allowClose = false, asking = false, hung = false;
+  win.on('unresponsive', () => { hung = true; });
+  win.on('responsive', () => { hung = false; });
+  win.on('close', (e) => {
+    if (allowClose || hung || win.webContents.isCrashed()) return;
+    e.preventDefault();
+    if (asking) return;
+    asking = true;
+    win.webContents.send('app:close-request');
+  });
+  ipcMain.removeHandler('app:close');
+  ipcMain.handle('app:close', async (_e, ok) => {
+    asking = false;
+    if (ok && win && !win.isDestroyed()) { allowClose = true; win.close(); }
+    return true;
+  });
   return win;
 }
 
@@ -124,9 +141,28 @@ const safeName = (s) => String(s || 'juego').normalize('NFD').replace(/[\u0300-\
 // ---------- Proyecto (JSON) ----------
 // Guarda el proyecto completo y, junto a él, cada mapa en maps/<nombre>.map.json
 // carpeta «proyectos» junto a la app: ahí viven los proyectos (y su miniatura <nombre>.thumb.jpg)
-const PROJ_DIR = path.join(__dirname, 'proyectos');
-const thumbOf = (f) => f.replace(/\.egd\.json$|\.json$/i, '') + '.thumb.jpg';
+// En la versión instalada (.exe) la carpeta de la app es de solo lectura: los proyectos van a Documentos.
+const PROJ_DIR = app.isPackaged ? path.join(app.getPath('documents'), 'Easy Game Developer', 'proyectos') : path.join(__dirname, 'proyectos');
+// Formato de proyecto: .gdeg (GDE Game). Los antiguos .egd.json / .json se siguen abriendo.
+const GDEG = 'gdeg';
+const PROJ_FILE = /\.gdeg$|\.egd\.json$/i;
+const baseOf = (f) => f.replace(/\.gdeg$|\.egd\.json$|\.json$/i, '');
+const thumbOf = (f) => baseOf(f) + '.thumb.jpg';
 const insideProj = (f) => path.resolve(f).startsWith(path.resolve(PROJ_DIR) + path.sep);
+const OPEN_FILTERS = [{ name: 'Juego de Easy Game Developer (.gdeg)', extensions: [GDEG, 'json'] }];
+
+// proyectos abiertos o guardados en otras carpetas (para «Proyectos recientes»)
+const recentFile = () => path.join(app.getPath('userData'), 'recientes.json');
+const readRecent = () => { try { return JSON.parse(fs.readFileSync(recentFile(), 'utf8')).filter((f) => typeof f === 'string'); } catch { return []; } };
+function addRecent(file) {
+  try {
+    const f = path.resolve(file);
+    const list = [f, ...readRecent().filter((x) => path.resolve(x) !== f)].slice(0, 30);
+    fs.mkdirSync(path.dirname(recentFile()), { recursive: true });
+    fs.writeFileSync(recentFile(), JSON.stringify(list), 'utf8');
+  } catch { /* sin recientes */ }
+}
+const isKnown = (f) => insideProj(f) || readRecent().some((x) => path.resolve(x) === path.resolve(f));
 
 ipcMain.handle('project:save', async (_e, { json, filePath, maps, assets, thumb, name }) => {
   let target = filePath;
@@ -134,13 +170,16 @@ ipcMain.handle('project:save', async (_e, { json, filePath, maps, assets, thumb,
     fs.mkdirSync(PROJ_DIR, { recursive: true });
     const r = await dialog.showSaveDialog(win, {
       title: 'Guardar proyecto',
-      defaultPath: path.join(PROJ_DIR, safeName(name || 'mi-juego').toLowerCase() + '.egd.json'),
-      filters: [{ name: 'Proyecto Easy Game Dev', extensions: ['json'] }],
+      defaultPath: path.join(PROJ_DIR, safeName(name || 'mi-juego').toLowerCase() + '.' + GDEG),
+      filters: [{ name: 'Juego de Easy Game Developer (.gdeg)', extensions: [GDEG] }],
     });
     if (r.canceled || !r.filePath) return null;
     target = r.filePath;
   }
+  // a partir de ahora siempre se guarda como .gdeg (un proyecto .json antiguo se guarda a su lado como .gdeg)
+  if (!/\.gdeg$/i.test(target)) target = baseOf(target) + '.' + GDEG;
   fs.writeFileSync(target, json, 'utf8');
+  addRecent(target);
   // miniatura de la escena (para la ventana de «Nuevo»)
   if (typeof thumb === 'string' && thumb.startsWith('data:image/jpeg;base64,')) {
     try { fs.writeFileSync(thumbOf(target), Buffer.from(thumb.slice(23), 'base64')); } catch { /* sin miniatura */ }
@@ -165,50 +204,64 @@ ipcMain.handle('project:save', async (_e, { json, filePath, maps, assets, thumb,
 
 ipcMain.handle('project:open', async () => {
   const r = await dialog.showOpenDialog(win, {
-    title: 'Abrir proyecto',
-    filters: [{ name: 'Proyecto Easy Game Dev', extensions: ['json'] }],
+    title: 'Cargar proyecto desde una carpeta',
+    filters: OPEN_FILTERS,
     properties: ['openFile'],
   });
   if (r.canceled || !r.filePaths[0]) return null;
+  addRecent(r.filePaths[0]);
   return { filePath: r.filePaths[0], json: fs.readFileSync(r.filePaths[0], 'utf8') };
 });
 
-// proyectos guardados en la carpeta «proyectos» (con su miniatura)
+// proyectos de la carpeta «proyectos» y los recientes de otras carpetas (con su miniatura)
+function projectInfo(file) {
+  const st = fs.statSync(file);
+  // el nombre está al principio del archivo: no hace falta leerlo entero
+  const fd = fs.openSync(file, 'r'), buf = Buffer.alloc(4096); fs.readSync(fd, buf, 0, 4096, 0); fs.closeSync(fd);
+  const m = /"name"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(buf.toString('utf8'));
+  let name = path.basename(baseOf(file));
+  try { if (m) name = JSON.parse('"' + m[1] + '"'); } catch { /* nombre del archivo */ }
+  const t = thumbOf(file);
+  const thumb = fs.existsSync(t) ? 'data:image/jpeg;base64,' + fs.readFileSync(t).toString('base64') : null;
+  return { file, name, date: st.mtimeMs, size: st.size, thumb, legacy: !/\.gdeg$/i.test(file), folder: path.dirname(file), local: insideProj(file) };
+}
 ipcMain.handle('projects:list', async () => {
   fs.mkdirSync(PROJ_DIR, { recursive: true });
-  const out = [];
-  for (const f of fs.readdirSync(PROJ_DIR)) {
-    if (!/\.egd\.json$/i.test(f)) continue;
-    const file = path.join(PROJ_DIR, f);
+  const files = [...fs.readdirSync(PROJ_DIR).filter((f) => PROJ_FILE.test(f)).map((f) => path.join(PROJ_DIR, f)), ...readRecent()];
+  const byBase = new Map();
+  for (const file of files) {
     try {
-      const st = fs.statSync(file);
-      // el nombre está al principio del archivo: no hace falta leerlo entero
-      const fd = fs.openSync(file, 'r'), buf = Buffer.alloc(4096); fs.readSync(fd, buf, 0, 4096, 0); fs.closeSync(fd);
-      const m = /"name"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(buf.toString('utf8'));
-      let name = f.replace(/\.egd\.json$/i, '');
-      try { if (m) name = JSON.parse('"' + m[1] + '"'); } catch { /* nombre del archivo */ }
-      const t = thumbOf(file);
-      const thumb = fs.existsSync(t) ? 'data:image/jpeg;base64,' + fs.readFileSync(t).toString('base64') : null;
-      out.push({ file, name, date: st.mtimeMs, size: st.size, thumb });
+      if (!fs.existsSync(file)) continue;
+      const key = path.resolve(baseOf(file)).toLowerCase();
+      const prev = byBase.get(key);
+      // si hay .gdeg y .json del mismo proyecto, se enseña el .gdeg
+      if (prev && !prev.legacy) continue;
+      if (prev && prev.legacy && /\.json$/i.test(file)) continue;
+      byBase.set(key, projectInfo(file));
     } catch { /* archivo raro */ }
   }
-  return out.sort((a, b) => b.date - a.date);
+  return [...byBase.values()].sort((a, b) => b.date - a.date);
 });
 ipcMain.handle('projects:read', async (_e, file) => {
-  if (!insideProj(file) || !fs.existsSync(file)) return null;
+  if (!file || !isKnown(file) || !fs.existsSync(file)) return null;
+  addRecent(file);
   return { filePath: file, json: fs.readFileSync(file, 'utf8') };
+});
+ipcMain.handle('projects:forget', async (_e, file) => {
+  try { fs.writeFileSync(recentFile(), JSON.stringify(readRecent().filter((x) => path.resolve(x) !== path.resolve(file))), 'utf8'); } catch { /* nada */ }
+  return true;
 });
 // importar un proyecto de otra carpeta: se copia (con sus modelos, mapas y miniatura) a «proyectos»
 ipcMain.handle('projects:import', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Importar proyecto', filters: [{ name: 'Proyecto Easy Game Dev', extensions: ['json'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Importar proyecto', filters: OPEN_FILTERS, properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   const src = r.filePaths[0], srcDir = path.dirname(src);
   fs.mkdirSync(PROJ_DIR, { recursive: true });
   if (path.resolve(srcDir) === path.resolve(PROJ_DIR)) return { filePath: src, json: fs.readFileSync(src, 'utf8') };
   const json = fs.readFileSync(src, 'utf8');
-  const base = path.basename(src).replace(/\.egd\.json$|\.json$/i, '');
-  let dst = path.join(PROJ_DIR, base + '.egd.json'), n = 2;
-  while (fs.existsSync(dst)) dst = path.join(PROJ_DIR, `${base}-${n++}.egd.json`);
+  const base = path.basename(baseOf(src));
+  let dst = path.join(PROJ_DIR, base + '.' + GDEG), n = 2;
+  while (fs.existsSync(dst)) dst = path.join(PROJ_DIR, `${base}-${n++}.${GDEG}`);
   fs.writeFileSync(dst, json, 'utf8');
   const copy = (a, b) => { try { if (fs.existsSync(a) && !fs.existsSync(b)) { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.copyFileSync(a, b); } } catch { /* sigue */ } };
   copy(thumbOf(src), thumbOf(dst));

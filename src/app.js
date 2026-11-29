@@ -25,6 +25,7 @@ import { AssetStore, toBase64 } from './engine/AssetStore.js';
 import { ensureProjectParts, syncBuildCatalog } from './engine/PartSystem.js';
 import { openAISettings } from './ui/AIDialog.js';
 import { openGitHubDialog } from './ui/GitHubDialog.js';
+import { projectWindow, askUnsaved } from './ui/ProjectWindow.js';
 
 const $ = (s) => document.querySelector(s);
 const AUTOSAVE_KEY = 'egd-autosave-v4';
@@ -108,6 +109,13 @@ class App {
     ModelCache.on('error', (m, e) => this.log(`No se pudo cargar el modelo «${m.name}»: ${e.message}`, 'error'));
     this.loadModels();
     window.egd?.launcher?.onChoice?.((choice) => this.applyLauncherChoice(choice));
+    // cerrar la ventana con cambios sin guardar: Guardar / No guardar / Cancelar
+    window.egd?.app?.onCloseRequest?.(async () => {
+      let ok = false;
+      try { ok = await this.confirmLeave('salir'); } catch (e) { console.error(e); ok = true; }
+      if (ok) this.autosave();
+      window.egd.app.close(ok);
+    });
     this.restoreAutosave();
   }
 
@@ -313,7 +321,7 @@ class App {
 
   autosave() {
     const t = Date.now(), json = this.snapshot;
-    autoTx('readwrite', (st) => st.put({ json, filePath: this.filePath, t }, 'current'))
+    autoTx('readwrite', (st) => st.put({ json, filePath: this.filePath, t, dirty: !!this.dirty }, 'current'))
       .catch((e) => this.log('No se pudo autoguardar: ' + e.message, 'error'));
     // copia rápida en localStorage solo si cabe (si no, se quita para que nunca se cargue una vieja)
     try {
@@ -336,6 +344,8 @@ class App {
         // copia vieja de localStorage y parecía que los cambios no se guardaban.
         if (!fromLS || rec.t >= lsT) {
           await this.replaceProject(rec.json, rec.filePath || null);
+          // si quedaron cambios sin guardar en el archivo, se sigue avisando
+          if (rec.dirty) this.setDirty(true);
           this.log('Recuperado el último estado del proyecto');
         } else if (rec.filePath && !this.filePath) { this.filePath = rec.filePath; this.setAssetResolver(); this.setDirty(false); }
       }
@@ -353,6 +363,11 @@ class App {
         const make = { sanborondon: createSanBorondonProject, demo: createDefaultProject, empty: createEmptyProject }[choice.template];
         if (make) { await this.replaceProject(make()); this.setDirty(false); this.log('Proyecto nuevo: ' + (this.project?.name || choice.template)); }
         return;
+      }
+      if (choice.browse) {
+        // el diálogo de archivos necesita la ventana del editor ya visible
+        for (let i = 0; i < 50 && document.visibilityState !== 'visible'; i++) await new Promise((r) => setTimeout(r, 100));
+        return this.applyProjectChoice({ browse: true }, true);
       }
       if (choice.file && window.egd?.projects?.read) {
         const r = await window.egd.projects.read(choice.file);
@@ -394,25 +409,57 @@ class App {
         if (!path) { cancelado = true; return; }
         this.filePath = path;
         this.setAssetResolver();
-      } else download((this.project.name || 'juego') + '.egd.json', json);
+      } else download((this.project.name || 'juego') + '.gdeg', json);
       await L.step('Actualizando el autoguardado…', 0.8);
       this.setDirty(false);
       this.snapshot = JSON.stringify(this.project);
       this.autosave();
-      this.toast('Proyecto guardado (JSON)');
+      this.toast('Proyecto guardado (.gdeg)');
       await L.step('Listo', 1);
     });
     if (cancelado) return;
     this.syncGallery();
   }
 
+  // ¿se puede dejar el proyecto actual? Si hay cambios sin guardar pregunta (Guardar / No guardar / Cancelar).
+  async confirmLeave(action = 'continuar') {
+    if (!this.dirty) return true;
+    const r = await askUnsaved({ name: this.project?.name || 'el proyecto', action });
+    if (r === 'cancel') return false;
+    if (r === 'save') { await this.save(); return !this.dirty; }   // si cancela el «Guardar como», no se sale
+    return true;
+  }
+
+  // 📂 Abrir: ventana como la del inicio (splash, recientes, plantillas y «Cargar desde carpeta»)
   async open() {
-    if (this.dirty && !confirm('Hay cambios sin guardar. ¿Abrir otro proyecto?')) return;
+    const choice = await projectWindow({ mode: 'open', current: this.filePath });
+    if (choice) await this.applyProjectChoice(choice);
+  }
+
+  async newProject() {
+    const choice = await projectWindow({ mode: 'new', current: this.filePath });
+    if (choice) await this.applyProjectChoice(choice);
+  }
+
+  async applyProjectChoice(choice, fromLauncher = false) {
     try {
-      const r = window.egd ? await window.egd.openProject() : await pickFile();
-      if (!r) return;
+      if (choice.template) {
+        const make = { sanborondon: createSanBorondonProject, demo: createDefaultProject, empty: createEmptyProject }[choice.template];
+        if (!make || !(await this.confirmLeave('crear un proyecto nuevo'))) return;
+        await this.replaceProject(make());
+        this.toast('Proyecto nuevo creado');
+        return;
+      }
+      if (choice.file && choice.file === this.filePath && !fromLauncher) return this.toast('Ese proyecto ya está abierto');
+      // primero se elige el archivo y luego, si hay cambios, se pregunta
+      const r = choice.import ? await window.egd.projects.import()
+        : choice.file ? await window.egd.projects.read(choice.file)
+          : choice.browse ? (window.egd ? await window.egd.openProject() : await pickFile()) : null;
+      if (!r) { if (choice.file) this.toast('No se encontró el proyecto (¿se movió o se borró?)'); return; }
+      if (!fromLauncher && !(await this.confirmLeave('abrir otro proyecto'))) return;
       await this.replaceProject(r.json, r.filePath);
-      this.toast('Proyecto abierto');
+      const legacy = r.filePath && !/\.gdeg$/i.test(r.filePath);
+      this.toast(choice.import ? 'Proyecto importado a la carpeta «proyectos»' : legacy ? 'Proyecto abierto (JSON antiguo: al guardar se guardará como .gdeg)' : 'Proyecto abierto');
       // lo que tenga este proyecto pasa también a la galería
       setTimeout(() => this.syncGallery(), 3000);
     } catch (e) { alert('No se pudo abrir: ' + e.message); }
@@ -435,24 +482,6 @@ class App {
       cam.aspect = a0; cam.updateProjectionMatrix();
       return c.toDataURL('image/jpeg', 0.72);
     } catch (e) { console.warn('Miniatura', e); return null; }
-  }
-
-  async newProject() {
-    const choice = await chooseNewProject(this.dirty);
-    if (!choice) return;
-    try {
-      if (choice.template) {
-        const make = { sanborondon: createSanBorondonProject, demo: createDefaultProject, empty: createEmptyProject }[choice.template];
-        await this.replaceProject(make());
-        this.toast('Proyecto nuevo creado');
-        return;
-      }
-      const r = choice.import ? await window.egd.projects.import() : choice.file ? await window.egd.projects.read(choice.file) : choice.browse ? await pickFile() : null;
-      if (!r) return;
-      await this.replaceProject(r.json, r.filePath);
-      this.toast(choice.import ? 'Proyecto importado a la carpeta «proyectos»' : 'Proyecto abierto');
-      setTimeout(() => this.syncGallery(), 3000);
-    } catch (e) { alert('No se pudo abrir: ' + e.message); }
   }
 
   async saveMap() {
@@ -775,7 +804,11 @@ class App {
       if (e.ctrlKey && e.code === 'KeyY') { e.preventDefault(); return this.redo(); }
       this.current?.onKey?.(e);
     });
-    window.addEventListener('beforeunload', () => this.autosave());
+    window.addEventListener('beforeunload', (e) => {
+      this.autosave();
+      // en el navegador (sin la app de escritorio) el propio navegador avisa de los cambios sin guardar
+      if (this.dirty && !window.egd) { e.preventDefault(); e.returnValue = ''; }
+    });
     window.addEventListener('error', (e) => this.log('Error: ' + e.message, 'error'));
   }
 
@@ -803,48 +836,6 @@ class App {
 
 function clearPanel(n) { while (n.firstChild) n.firstChild.remove(); }
 
-// Ventana de «Nuevo»: plantillas arriba y, abajo, los proyectos guardados en la carpeta «proyectos» (con su miniatura)
-function chooseNewProject(dirty) {
-  return new Promise((resolve) => {
-    const E = window.egd?.projects;
-    const wrap = document.createElement('div');
-    wrap.className = 'modal-wrap';
-    const opts = [
-      ['empty', '⬜ Proyecto vacío', 'Terreno plano y un punto de inicio. Para empezar desde cero.'],
-      ['demo', '🏝️ Isla de ejemplo', 'Nivel pequeño con monedas, llave, puerta, enemigo y meta.'],
-      ['sanborondon', '🌋 Isla de San Borondón', 'Isla volcánica con pueblo canario de casas modulares rompibles, ermita, torre, barranco, muelle…'],
-    ];
-    const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const when = (t) => { try { return new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return ''; } };
-    wrap.innerHTML = `<div class="modal np-modal"><h2>Nuevo proyecto</h2>${dirty ? '<p class="warn">Hay cambios sin guardar: se perderán.</p>' : ''}
-      <div class="modal-cards">${opts.map(([k, t, d]) => `<button class="modal-card" data-t="${k}"><b>${t}</b><span>${d}</span></button>`).join('')}</div>
-      <div class="np-head"><h3>📁 Proyectos guardados</h3><div class="spacer"></div>
-        ${E ? '<button class="btn small" data-act="import">📂 Importar de otra carpeta…</button><button class="btn small" data-act="folder" title="Abrir la carpeta proyectos">🗂</button>' : '<button class="btn small" data-act="browse">📂 Abrir un archivo…</button>'}</div>
-      <div class="np-grid">${E ? '<p class="hint">Cargando…</p>' : '<p class="hint">Los proyectos guardados se ven aquí en la app de escritorio (carpeta «proyectos»).</p>'}</div>
-      <p class="hint">Los modelos 3D son compartidos: los de cualquier proyecto se pueden usar en todos (📦 Modelos).</p>
-      <div class="btn-row" style="justify-content:flex-end"><button class="btn" data-act="cancel">Cancelar</button></div></div>`;
-    const done = (v) => { wrap.remove(); resolve(v); };
-    wrap.addEventListener('click', (e) => {
-      if (e.target === wrap) return done(null);
-      const b = e.target.closest('[data-t],[data-act],[data-file]');
-      if (!b) return;
-      if (b.dataset.t) return done({ template: b.dataset.t });
-      if (b.dataset.file) return done({ file: b.dataset.file });
-      const a = b.dataset.act;
-      if (a === 'folder') { E?.folder(); return; }
-      if (a === 'import') return done({ import: true });
-      if (a === 'browse') return done({ browse: true });
-      done(null);
-    });
-    document.body.appendChild(wrap);
-    if (E) E.list().then((list) => {
-      const g = wrap.querySelector('.np-grid');
-      g.innerHTML = list.length ? list.map((p) => `<button class="np-card" data-file="${esc(p.file)}" title="${esc(p.file)}">${p.thumb ? `<img src="${p.thumb}" alt="">` : '<div class="np-noimg">🎮</div>'}<b>${esc(p.name)}</b><span>${when(p.date)} · ${(p.size / 1048576).toFixed(1)} MB</span></button>`).join('')
-        : '<p class="hint">Todavía no hay proyectos guardados. Guarda uno (💾) y aparecerá aquí con su miniatura.</p>';
-    }).catch(() => { wrap.querySelector('.np-grid').innerHTML = '<p class="hint">No se pudo leer la carpeta de proyectos.</p>'; });
-  });
-}
-
 function download(name, text) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -857,7 +848,7 @@ function pickFile() {
   return new Promise((resolve) => {
     const i = document.createElement('input');
     i.type = 'file';
-    i.accept = '.json,application/json';
+    i.accept = '.gdeg,.json,application/json';
     i.onchange = async () => { const f = i.files[0]; resolve(f ? { filePath: null, json: await f.text() } : null); };
     i.click();
   });

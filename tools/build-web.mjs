@@ -1,0 +1,30 @@
+// Versión web del editor (para Android y navegador): un solo app.js con three.js dentro,
+// la misma interfaz y los recursos. Sale en la carpeta www/.
+import { build } from 'esbuild';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const out = path.join(root, 'www');
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(out, { recursive: true });
+
+await build({
+  entryPoints: [path.join(root, 'src', 'app.js')],
+  bundle: true,
+  format: 'esm',
+  minify: true,
+  target: 'es2022',
+  alias: { 'three/addons': 'three/examples/jsm' },
+  outfile: path.join(out, 'app.js'),
+  logLevel: 'info',
+});
+
+// index.html sin el importmap (three.js ya va dentro de app.js)
+let html = fs.readFileSync(path.join(root, 'src', 'index.html'), 'utf8');
+html = html.replace(/<script type="importmap">[\s\S]*?<\/script>\s*/, '');
+html = html.replace(/<script type="module" src="app\.js[^"]*"><\/script>/, '<script type="module" src="app.js"></script>');
+fs.writeFileSync(path.join(out, 'index.html'), html);
+fs.copyFileSync(path.join(root, 'src', 'styles.css'), path.join(out, 'styles.css'));
+fs.cpSync(path.join(root, 'src', 'assets'), path.join(out, 'assets'), { recursive: true });
+console.log('Versión web lista en', out);

@@ -1,0 +1,6 @@
+{
+  "appId": "com.nerdsinroom.easygamedeveloper",
+  "appName": "Easy Game Developer",
+  "webDir": "www",
+  "android": { "backgroundColor": "#101217" }
+}

@@ -624,6 +624,22 @@ export class ModelEditor {
     }
   }
 
+  // Cambia el archivo de un modelo por otro (p. ej. al rehacer sus huesos) sin perder sus ajustes ni animaciones.
+  async replaceModelBuffer(m, buffer, L = null) {
+    const old = m.assetId;
+    const a = await this.readBuffer(m.name + '.glb', 'glb', buffer);
+    m.assetId = a.id;
+    m.ext = 'glb';
+    delete m.srcExt;
+    m.files = [];
+    ModelCache.invalidateFile(old);
+    ModelCache.invalidate(m.id);
+    await L?.step('Cargando el modelo actualizado…', 0.9);
+    this.previewKey = null;
+    await this.buildPreview();
+    return m;
+  }
+
   // Elige el archivo de modelo entre los seleccionados; el resto son archivos aparte.
   async importFiles(files) {
     const list = [...files];
@@ -870,8 +886,11 @@ export class ModelEditor {
     ];
     if (!tabs.some((t) => t.id === this.inspectorTab)) this.inspectorTab = tabs[0].id;
     R.append(inspectorTabs(tabs, this.inspectorTab, (id) => {
+      // al salir de «Huesos» se quitan los puntos; al volver, salen como los dejaste
+      if (this.autorig?.active && id !== 'bones') this.autorig.stop();
       this.inspectorTab = id;
       this.app.right.scrollTop = 0;
+      if (id === 'bones' && this.autorig && !this.autorig.active && this.model?.rigMarkers && this.rig) return this.autorig.start();
       this.renderRight();
     }));
     const tab = this.inspectorTab;

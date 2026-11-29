@@ -55,59 +55,145 @@ export function detectFacing(root) {
   return fmax - kz >= kz - fmin ? 1 : -1;
 }
 
+// centro de la sección del cuerpo que corta un plano perpendicular a «d» en «p»
+// (para dejar codos, muñecas, rodillas y tobillos en el medio del brazo o la pierna)
+function sectionCenter(pts, p, d, R, eps, filter = null) {
+  let n = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  const R2 = R * R;
+  for (const q of pts) {
+    if (filter && !filter(q)) continue;
+    const rx = q.x - p.x, ry = q.y - p.y, rz = q.z - p.z;
+    const t = rx * d.x + ry * d.y + rz * d.z;
+    if (t > eps || t < -eps) continue;
+    const px = rx - d.x * t, py = ry - d.y * t, pz = rz - d.z * t;
+    if (px * px + py * py + pz * pz > R2) continue;
+    n++;
+    if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x;
+    if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y;
+    if (q.z < z0) z0 = q.z; if (q.z > z1) z1 = q.z;
+  }
+  if (n < 4) return p.clone();
+  const c = new V((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  // solo se corrige dentro del plano (el punto no se desliza a lo largo del brazo o la pierna)
+  const off = c.sub(p);
+  off.addScaledVector(d, -off.dot(d));
+  return p.clone().add(off);
+}
+
 // colocación automática según las proporciones del cuerpo y la forma del modelo
 // facing: +1 mira a +Z (la izquierda del personaje queda en +X), -1 mira a -Z (al revés)
 export function guessMarkers(root, facing = 1) {
   const pts = worldVertices(root);
   const box = new THREE.Box3().setFromPoints(pts);
-  const H = box.max.y - box.min.y, y0 = box.min.y, cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+  const H = Math.max(0.01, box.max.y - box.min.y), y0 = box.min.y, cx = (box.min.x + box.max.x) / 2;
+  let cz = (box.min.z + box.max.z) / 2;
   const at = (k) => y0 + H * k;
   const F = facing;
   // ancho del torso a la altura del pecho
   let chestW = 0;
   for (const p of pts) if (Math.abs(p.y - at(0.72)) < H * 0.03 && Math.abs(p.x - cx) < H * 0.2) chestW = Math.max(chestW, Math.abs(p.x - cx));
   chestW = chestW || H * 0.11;
+  // entrepierna: bajando por el centro, donde deja de haber cuerpo (las piernas se separan)
+  let crotch = null;
+  const strip = H * 0.02, slab = H * 0.007;
+  for (let k = 0.6; k > 0.3; k -= 0.01) {
+    const yy = at(k);
+    let c = 0;
+    for (const p of pts) if (Math.abs(p.y - yy) < slab && Math.abs(p.x - cx) < strip) { c++; if (c > 2) break; }
+    if (c <= 2) { crotch = yy + H * 0.01; break; }
+  }
+  const hipsY = crotch != null ? Math.min(at(0.6), Math.max(at(0.45), crotch + H * 0.045)) : at(0.53);
   // la punta de cada mano: lo más alejado del centro por encima de la cintura
   const tip = (s) => { let b = null; for (const p of pts) if (p.y > at(0.45) && (p.x - cx) * s > 0 && (!b || (p.x - cx) * s > (b.x - cx) * s)) b = p; return b ? b.clone() : new V(cx + s * H * 0.45, at(0.8), cz); };
   // la punta de cada pie: lo más adelantado cerca del suelo
   const toe = (s) => { let b = null; for (const p of pts) if (p.y < at(0.06) && (p.x - cx) * s > 0 && (!b || p.z * F > b.z * F)) b = p; return b ? b.clone() : new V(cx + s * H * 0.08, y0, cz + F * H * 0.08); };
+  // centro de la pierna a una altura (solo vértices de ese lado y cerca de la cadera: sin las manos)
+  const legAt = (s, yy, fb) => {
+    let n = 0, xa = Infinity, xb = -Infinity, za = Infinity, zb = -Infinity;
+    for (const p of pts) {
+      const dx = (p.x - cx) * s;
+      if (Math.abs(p.y - yy) > H * 0.01 || dx < H * 0.004 || dx > Math.max(chestW * 1.3, H * 0.16)) continue;
+      n++; xa = Math.min(xa, p.x); xb = Math.max(xb, p.x); za = Math.min(za, p.z); zb = Math.max(zb, p.z);
+    }
+    return n >= 4 ? new V((xa + xb) / 2, yy, (za + zb) / 2) : fb;
+  };
+  // profundidad del torso (la caja puede estar desplazada por un arma o una mochila)
+  const bz = depthAt(pts, cx, at(0.72), (box.min.z + box.max.z) / 2, H * 0.03, H);
   const M = {};
-  M.head = new V(cx, box.max.y, cz);
+  M.head = new V(cx, box.max.y, bz);
+  cz = bz;
   M.neck = new V(cx, at(0.87), cz);
   M.chest = new V(cx, at(0.72), cz);
-  M.hips = new V(cx, at(0.53), cz);
+  M.hips = new V(cx, hipsY, cz);
+  const limbR = H * 0.09, limbEps = H * 0.012;
   for (const [s0, L] of [[1, 'L'], [-1, 'R']]) {
     const s = s0 * F;
+    // brazo: hombro → codo → muñeca → punta, con las proporciones humanas
     const t = tip(s), sh = new V(cx + s * chestW * 0.85, at(0.815), cz);
+    const d = t.clone().sub(sh).normalize();
+    const side = (q) => (q.x - cx) * s > chestW * 0.6;   // nada del torso
+    const wrist = sectionCenter(pts, sh.clone().lerp(t, 0.77), d, limbR * 0.8, limbEps, side);
+    const elbow = sectionCenter(pts, sh.clone().lerp(wrist, 0.56), d, limbR, limbEps, side);
     M['shoulder' + L] = sh;
     M['hand' + L] = t;
-    M['wrist' + L] = sh.clone().lerp(t, 0.84);
-    M['elbow' + L] = sh.clone().lerp(t, 0.46);
+    M['wrist' + L] = wrist;
+    M['elbow' + L] = elbow;
+    // pierna: tobillo sobre el centro de la espinilla, rodilla en el centro del muslo/espinilla
     const tp = toe(s);
+    const ankY = at(0.05);
+    const shin = legAt(s, at(0.1), new V(cx + s * chestW * 0.45, at(0.1), cz));
+    const ankle = new V(shin.x, ankY, shin.z);
+    const upY = hipsY - H * 0.04;
+    const kneeY = ankY + (upY - ankY) * 0.47;
+    const knee = legAt(s, kneeY, new V(cx + (tp.x - cx) * 0.85, kneeY, cz));
     M['toe' + L] = tp;
-    M['ankle' + L] = new V(tp.x, at(0.045), cz);
-    M['knee' + L] = new V(cx + (tp.x - cx) * 0.85, at(0.28), cz);
+    M['ankle' + L] = ankle;
+    M['knee' + L] = knee;
   }
   return M;
 }
 
+// Profundidad del cuerpo en (x, y): los vértices cercanos se agrupan por capas a lo largo de Z y se toma
+// el grupo que contiene el punto (o el más cercano). Así un bate, una mochila o el pelo no lo sacan del cuerpo.
+function depthAt(pts, x, y, z, r, H) {
+  let zs = [];
+  for (let k = 0; k < 3 && zs.length < 4; k++, r *= 2) {
+    zs = [];
+    for (const q of pts) if (Math.abs(q.x - x) < r && Math.abs(q.y - y) < r) zs.push(q.z);
+  }
+  if (zs.length < 2) return z;
+  zs.sort((a, b) => a - b);
+  // la piel solo tiene vértices por fuera: delante y detrás del cuerpo hay un hueco que no debe partirlo,
+  // pero un objeto separado (un arma, una bolsa) sí queda en otro grupo
+  const gap = H * 0.15, groups = [];
+  let g0 = zs[0], prev = zs[0], n = 1;
+  for (let i = 1; i < zs.length; i++) {
+    if (zs[i] - prev > gap) { groups.push({ a: g0, b: prev, n }); g0 = zs[i]; n = 0; }
+    prev = zs[i]; n++;
+  }
+  groups.push({ a: g0, b: prev, n });
+  // con muy pocos vértices un grupo no cuenta (un adorno suelto)
+  const big = groups.filter((g) => g.n >= Math.max(2, zs.length * 0.08));
+  const list = big.length ? big : groups;
+  let best = null, bd = Infinity;
+  for (const g of list) {
+    const d = z < g.a ? g.a - z : z > g.b ? z - g.b : 0;
+    if (d < bd - 1e-6 || (Math.abs(d - bd) < 1e-6 && g.n > best.n)) { bd = d; best = g; }
+  }
+  return (best.a + best.b) / 2;
+}
+
 // profundidad: cada punto en el medio del cuerpo (entre por delante y por detrás)
-export function centerDepth(root, M) {
-  const meshes = [];
-  root.traverse((o) => { if ((o.isMesh || o.isSkinnedMesh) && o.visible && !o.userData.dynOverlay) meshes.push(o); });
-  const ray = new THREE.Raycaster();
-  const box = visibleBox(root);
+export function centerDepth(root, M, pts = null) {
+  pts = pts || worldVertices(root);
+  if (!pts.length) return M;
+  const box = new THREE.Box3().setFromPoints(pts);
   const H = Math.max(0.1, box.max.y - box.min.y);
   for (const [k, p] of Object.entries(M)) {
     if (/^toe/.test(k)) continue;
-    ray.set(new V(p.x, p.y, box.max.z + H * 0.5), new V(0, 0, -1));
-    const hits = ray.intersectObjects(meshes, false);
-    // busca la primera entrada y la salida real del volumen del cuerpo (evita capas finas de ropa/pelo)
-    if (hits.length >= 2) {
-      const z0 = hits[0].point.z;
-      const exit = hits.find((h, idx) => idx > 0 && Math.abs(z0 - h.point.z) > H * 0.01) || hits[1];
-      p.z = (z0 + exit.point.z) / 2;
-    } else if (hits.length === 1) p.z = hits[0].point.z - H * 0.02;
+    // la cabeza se mide un poco por debajo de la coronilla (si no, solo hay pelo)
+    const yy = k === 'head' ? p.y - H * 0.05 : p.y;
+    p.z = depthAt(pts, p.x, yy, p.z, H * 0.022, H);
   }
   return M;
 }
@@ -191,33 +277,29 @@ export function buildSkeleton(M) {
   return { bones, list, P, parent };
 }
 
-// segmentos de cada hueso (para repartir los pesos)
+// segmentos de cada hueso (para repartir los pesos).
+// tight: huesos de la punta (manos y pies) que no deben coger lo que hay antes de su articulación
 function segments(S) {
   const P = S.P, seg = [];
-  const add = (k, a, b, side = 0, r = 1) => seg.push({ k, i: S.list.indexOf(S.bones[k]), a, b, side, r });
+  const add = (k, a, b, side = 0, r = 1, tight = false) => seg.push({ k, i: S.list.indexOf(S.bones[k]), a, b, side, r, tight });
   add('Hips', P.LeftUpLeg, P.RightUpLeg, 0, 1);
   add('Spine', P.Hips, P.Spine1);
   add('Spine1', P.Spine1, P.Spine2);
   add('Spine2', P.Spine2, P.Neck);
   add('Neck', P.Neck, P.Head, 0, 0.8);
-  add('Head', P.Head, P.HeadTop_End, 0, 1.2);
+  add('Head', P.Head, P.HeadTop_End, 0, 1.2, true);
   for (const [side, s] of [['Left', 1], ['Right', -1]]) {
     add(side + 'Shoulder', P[side + 'Shoulder'], P[side + 'Arm'], s, 0.7);
     add(side + 'Arm', P[side + 'Arm'], P[side + 'ForeArm'], s);
     add(side + 'ForeArm', P[side + 'ForeArm'], P[side + 'Hand'], s);
-    add(side + 'Hand', P[side + 'Hand'], P[side + 'HandMiddle1'], s);
-    add(side + 'HandMiddle1', P[side + 'HandMiddle1'], P[side + 'HandMiddle4'], s);
+    add(side + 'Hand', P[side + 'Hand'], P[side + 'HandMiddle1'], s, 0.75, true);
+    add(side + 'HandMiddle1', P[side + 'HandMiddle1'], P[side + 'HandMiddle4'], s, 0.75, true);
     add(side + 'UpLeg', P[side + 'UpLeg'], P[side + 'Leg'], s);
     add(side + 'Leg', P[side + 'Leg'], P[side + 'Foot'], s);
-    add(side + 'Foot', P[side + 'Foot'], P[side + 'ToeBase'], s);
-    add(side + 'ToeBase', P[side + 'ToeBase'], P[side + 'Toe_End'], s);
+    add(side + 'Foot', P[side + 'Foot'], P[side + 'ToeBase'], s, 0.75, true);
+    add(side + 'ToeBase', P[side + 'ToeBase'], P[side + 'Toe_End'], s, 0.75, true);
   }
   return seg;
-}
-
-function distSeg(p, a, b) {
-  const ab = new V().subVectors(b, a), t = Math.max(0, Math.min(1, new V().subVectors(p, a).dot(ab) / Math.max(1e-9, ab.lengthSq())));
-  return p.distanceTo(a.clone().addScaledVector(ab, t));
 }
 
 // Ajuste manual del alcance de cada punto del cuerpo. 1 = influencia normal;
@@ -241,48 +323,115 @@ const segMarkerId = (k, side) => {
 
 // Matriz de pesos sin suavizar: la comparten el generate y la vista previa de influencia.
 function weightMatrix(positions, S, cx, H, radii) {
-  const seg = segments(S), n = positions.length;
-  const W = new Float32Array(n * seg.length);
-  const tmp = seg.map(() => 0);
+  const seg = segments(S), n = positions.length, K = seg.length;
+  const W = new Float32Array(n * K);
+  const tmp = new Float32Array(K);
   const sideEps = H * 0.012, softEps = H * 0.008;
-  const segR = seg.map((sg) => markerRadius(radii, segMarkerId(sg.k, sg.side)) * sg.r);
+  // datos de cada segmento en números sueltos (rápido: se recalcula en vivo al mover los puntos)
+  const ax = new Float32Array(K), ay = new Float32Array(K), az = new Float32Array(K);
+  const ux = new Float32Array(K), uy = new Float32Array(K), uz = new Float32Array(K), l2 = new Float32Array(K), len = new Float32Array(K);
+  const invR = new Float32Array(K), sSide = new Int8Array(K), arm = new Uint8Array(K), leg = new Uint8Array(K), body = new Uint8Array(K), tight = new Uint8Array(K);
+  for (let j = 0; j < K; j++) {
+    const sg = seg[j];
+    ax[j] = sg.a.x; ay[j] = sg.a.y; az[j] = sg.a.z;
+    ux[j] = sg.b.x - sg.a.x; uy[j] = sg.b.y - sg.a.y; uz[j] = sg.b.z - sg.a.z;
+    l2[j] = Math.max(1e-9, ux[j] * ux[j] + uy[j] * uy[j] + uz[j] * uz[j]); len[j] = Math.sqrt(l2[j]);
+    invR[j] = 1 / Math.max(0.05, markerRadius(radii, segMarkerId(sg.k, sg.side)) * sg.r);
+    // el lado real en la vista (vale también si el modelo mira hacia atrás)
+    sSide[j] = sg.side ? (Math.sign((sg.a.x + sg.b.x) / 2 - cx) || sg.side) : 0;
+    arm[j] = /Arm|ForeArm|Hand/.test(sg.k) ? 1 : 0;
+    leg[j] = /UpLeg|Leg|Foot|Toe/.test(sg.k) ? 1 : 0;
+    body[j] = sg.k === 'Hips' || /Spine/.test(sg.k) ? 1 : 0;
+    tight[j] = sg.tight ? 1 : 0;
+  }
   const hipsY = S.P.Hips.y, shW = Math.max(H * 0.08, Math.abs(S.P.LeftArm.x - cx));
   const hipW = Math.max(H * 0.06, Math.abs(S.P.LeftUpLeg.x - cx));
-  const isArm = (k) => /Arm|ForeArm|Hand/.test(k);
-  const isLeg = (k) => /UpLeg|Leg|Foot|Toe/.test(k);
   for (let v = 0; v < n; v++) {
-    const p = positions[v], side = Math.sign(p.x - cx), dx = Math.abs(p.x - cx);
-    const inLegZone = p.y < hipsY - H * 0.02 && dx < hipW * 1.4;
-    const inArmZone = p.y > hipsY - H * 0.05 && dx > shW * 1.02;
-    for (let j = 0; j < seg.length; j++) {
-      const sg = seg[j];
-      let d = distSeg(p, sg.a, sg.b) / segR[j];
+    const p = positions[v], px = p.x, py = p.y, pz = p.z, side = Math.sign(px - cx), dx = Math.abs(px - cx);
+    const inLegZone = py < hipsY - H * 0.02 && dx < hipW * 1.4;
+    const inArmZone = py > hipsY - H * 0.05 && dx > shW * 1.02;
+    let mn = Infinity, mnTight = 0;
+    for (let j = 0; j < K; j++) {
+      const rx = px - ax[j], ry = py - ay[j], rz = pz - az[j];
+      const tr = (rx * ux[j] + ry * uy[j] + rz * uz[j]) / l2[j];
+      const t = tr < 0 ? 0 : tr > 1 ? 1 : tr;
+      const qx = rx - ux[j] * t, qy = ry - uy[j] * t, qz = rz - uz[j] * t;
+      let d = Math.sqrt(qx * qx + qy * qy + qz * qz);
+      // manos, pies y cabeza: lo que queda por detrás de su articulación es del hueso anterior
+      if (tight[j] && tr < 0) d += -tr * len[j] * 2.5;
+      d *= invR[j];
       // del otro lado del cuerpo: mucho más lejos (no se cruza)
-      if (sg.side && side && sg.side !== side && dx > sideEps) d *= 6;
+      if (sSide[j] && side && sSide[j] !== side && dx > sideEps) d *= 6;
       // en A-pose las manos quedan cerca de los muslos: evita que el brazo tire de la pierna o viceversa
-      if (inLegZone && isArm(sg.k)) d *= 4;
-      if (inArmZone && (isLeg(sg.k) || sg.k === 'Hips' || /Spine/.test(sg.k))) d *= 4;
+      if (inLegZone && arm[j]) d *= 4;
+      if (inArmZone && (leg[j] || body[j])) d *= 4;
       tmp[j] = d;
+      if (d < mn) { mn = d; mnTight = tight[j]; }
     }
-    let mn = Infinity; for (const d of tmp) mn = Math.min(mn, d);
-    for (let j = 0; j < seg.length; j++) { const q = (tmp[j] - mn) / Math.max(softEps, mn * 0.35); W[v * seg.length + j] = Math.exp(-(q * q)); }
+    // mezcla más estrecha en muñecas y tobillos (si no, la mano «se come» el antebrazo)
+    const soft = Math.max(softEps, mn * (mnTight ? 0.2 : 0.35));
+    const base = v * K;
+    for (let j = 0; j < K; j++) { const q = (tmp[j] - mn) / soft; W[base + j] = q > 4 ? 0 : Math.exp(-(q * q)); }
   }
-  return { W, seg, K: seg.length };
+  return { W, seg, K };
 }
 
 // Vértices que reciben influencia del punto seleccionado (para dibujar su alcance en el editor).
 export function markerCoverage(positions, S, markerId, { cx = 0, H = 1.8, radii = null, max = 30000 } = {}) {
-  const { W, seg, K } = weightMatrix(positions, S, cx, H, radii);
+  const step = Math.max(1, Math.ceil(positions.length / max));
+  const sub = step > 1 ? positions.filter((_, i) => i % step === 0) : positions;
+  const { W, seg, K } = weightMatrix(sub, S, cx, H, radii);
   const target = new Set(seg.filter((sg) => segMarkerId(sg.k, sg.side) === markerId).map((sg) => sg.i));
   if (!target.size) return [];
-  const out = [], step = Math.max(1, Math.ceil(positions.length / max));
-  for (let v = 0; v < positions.length; v += step) {
+  const out = [];
+  for (let v = 0; v < sub.length; v++) {
     let own = 0, all = 0;
     const base = v * K;
     for (let j = 0; j < K; j++) { const w = W[base + j]; all += w; if (target.has(seg[j].i)) own += w; }
-    if (all > 0 && own / all >= 0.18) out.push(positions[v]);
+    if (all > 0 && own / all >= 0.18) out.push(sub[v]);
   }
   return out;
+}
+
+// Zonas de todos los huesos a la vez (vista en vivo): color mezclado de cada vértice según sus huesos.
+// Con un punto elegido, sus huesos se ven con su color y el resto en gris.
+const ZONE_HUES = {
+  Hips: 0.08, Spine: 0.12, Spine1: 0.16, Spine2: 0.2, Neck: 0.5, Head: 0.55,
+  Shoulder: 0.95, Arm: 0.0, ForeArm: 0.3, Hand: 0.62, HandMiddle1: 0.78,
+  UpLeg: 0.85, Leg: 0.4, Foot: 0.7, ToeBase: 0.9,
+};
+export function boneZones(positions, S, { cx = 0, H = 1.8, radii = null, max = 14000, markerId = null } = {}) {
+  const step = Math.max(1, Math.ceil(positions.length / max));
+  const sub = step > 1 ? positions.filter((_, i) => i % step === 0) : positions;
+  const { W, seg, K } = weightMatrix(sub, S, cx, H, radii);
+  const cols = seg.map((sg) => {
+    const base = sg.k.replace(/^(Left|Right)/, '');
+    const c = new THREE.Color().setHSL(ZONE_HUES[base] ?? 0.5, 0.85, sg.side < 0 ? 0.62 : sg.side > 0 ? 0.5 : 0.56);
+    return [c.r, c.g, c.b];
+  });
+  const target = markerId ? seg.map((sg) => segMarkerId(sg.k, sg.side) === markerId) : null;
+  const pos = new Float32Array(sub.length * 3), col = new Float32Array(sub.length * 3);
+  let count = 0;
+  for (let v = 0; v < sub.length; v++) {
+    let r = 0, g = 0, b = 0, all = 0, own = 0;
+    const base = v * K;
+    for (let j = 0; j < K; j++) {
+      const w = W[base + j];
+      if (!w) continue;
+      all += w;
+      if (!target || target[j]) { r += cols[j][0] * w; g += cols[j][1] * w; b += cols[j][2] * w; own += w; }
+    }
+    if (!all) continue;
+    const k = own / all;
+    pos[v * 3] = sub[v].x; pos[v * 3 + 1] = sub[v].y; pos[v * 3 + 2] = sub[v].z;
+    if (target) {
+      // gris para lo que no mueve, color del hueso con la fuerza con la que lo mueve
+      const grey = 0.22 * (1 - k);
+      col[v * 3] = grey + (own ? r / own : 0) * k; col[v * 3 + 1] = grey + (own ? g / own : 0) * k; col[v * 3 + 2] = grey + (own ? b / own : 0) * k;
+      if (k >= 0.18) count++;
+    } else { col[v * 3] = r / all; col[v * 3 + 1] = g / all; col[v * 3 + 2] = b / all; }
+  }
+  return { pos, col, count: target ? count * step : sub.length * step };
 }
 
 // pesos de la piel: cada vértice a sus huesos más cercanos (sin cruzar de lado ni pegar brazos a caderas en A-pose),
@@ -306,11 +455,16 @@ export function skinWeights(positions, index, S, cx, H = 1.8, radii = null) {
       W.set(W2);
     }
   }
-  // los 4 más fuertes
+  // los 4 más fuertes (los muy débiles se quitan: evitan que un hueso lejano tire de la piel)
+  const order = [...Array(K).keys()];
   for (let v = 0; v < n; v++) {
-    const ids = [...Array(K).keys()].sort((a, b) => W[v * K + b] - W[v * K + a]).slice(0, 4);
-    let s = 0; for (const j of ids) s += W[v * K + j];
-    for (let q = 0; q < 4; q++) { const j = ids[q]; si[v * 4 + q] = seg[j].i; sw[v * 4 + q] = s > 0 ? W[v * K + j] / s : (q === 0 ? 1 : 0); }
+    const ids = order.slice().sort((a, b) => W[v * K + b] - W[v * K + a]).slice(0, 4);
+    const top = W[v * K + ids[0]];
+    let s = 0; for (const j of ids) if (W[v * K + j] >= top * 0.04) s += W[v * K + j];
+    for (let q = 0; q < 4; q++) {
+      const j = ids[q], w = W[v * K + j] >= top * 0.04 ? W[v * K + j] : 0;
+      si[v * 4 + q] = seg[j].i; sw[v * 4 + q] = s > 0 ? w / s : (q === 0 ? 1 : 0);
+    }
   }
   return { si, sw };
 }
