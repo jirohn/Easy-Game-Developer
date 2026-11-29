@@ -91,7 +91,7 @@ ${SETUP}      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
+      # el SDK de Android ya viene instalado en los servidores de GitHub (ANDROID_HOME)
       - run: npm install
       - run: npx cap add android
       - name: Icono y pantalla de arranque
