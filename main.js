@@ -44,6 +44,7 @@ function createWindow() {
     minHeight: 700,
     backgroundColor: '#14161b',
     title: `Easy Game Developer v${APP_VERSION}`,
+    icon: path.join(__dirname, 'src', 'assets', 'egd-icon.png'),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

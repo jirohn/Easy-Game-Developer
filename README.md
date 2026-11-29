@@ -278,3 +278,8 @@ Un modelo con **todo lo suyo** en un solo archivo: tipo, altura, escala, orienta
 - **Huesos**: zonas de cada hueso en vivo, manos/pies con menos alcance, colocación por la forma del cuerpo y edición posterior («Actualizar huesos de este modelo»).
 - **Release automática**: `.github/workflows/release.yml` compila para **Windows (.exe portable)** y **Android (.apk)** y publica la release `v<versión de package.json>` cada vez que llega a `main` una versión nueva. Las novedades salen de `.github/release-notes.md`.
 - `npm run build:web` genera en `www/` la versión web del editor (la que usa la app de Android).
+
+## Instalador de Windows (v0.1.22)
+
+- La release trae **instalador** (`…-Windows-Instalador.exe`, asistente en español con la portada de EGD y Nerds in Room, elección de carpeta y accesos directos) y **portable** (`…-Windows-Portable.exe`).
+- Las imágenes del instalador están en `build/` (`installerSidebar.bmp` 164×314, `installerHeader.bmp` 150×57, `icon.ico`) y la página de bienvenida en `build/installer.nsh`.

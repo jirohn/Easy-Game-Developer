@@ -52,13 +52,15 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
-      - run: npx electron-builder --win portable --publish never
+      - run: npx electron-builder --win nsis portable --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
       - uses: actions/upload-artifact@v5
         with:
           name: windows
-          path: dist/*.exe
+          path: |
+            dist/*-Instalador.exe
+            dist/*-Portable.exe
 
   android:
     name: Android (.apk)

@@ -1,12 +1,12 @@
 {
   "name": "easy-game-developer",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "description": "Easy Game Developer - motor de juegos 3D con terrenos modulares (Electron + three.js)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "dist:win": "electron-builder --win portable --publish never",
+    "dist:win": "electron-builder --win nsis portable --publish never",
     "build:web": "node tools/build-web.mjs"
   },
   "dependencies": {
@@ -21,7 +21,8 @@
     "appId": "com.nerdsinroom.easygamedeveloper",
     "productName": "Easy Game Developer",
     "directories": {
-      "output": "dist"
+      "output": "dist",
+      "buildResources": "build"
     },
     "files": [
       "main.js",
@@ -37,10 +38,34 @@
       "pencil/**/*"
     ],
     "win": {
-      "target": "portable"
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.ico"
     },
     "portable": {
-      "artifactName": "EasyGameDeveloper-${version}-Windows.exe"
+      "artifactName": "EasyGameDeveloper-${version}-Windows-Portable.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Easy Game Developer",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh",
+      "installerLanguages": [
+        "es_ES"
+      ],
+      "language": "3082",
+      "artifactName": "EasyGameDeveloper-${version}-Windows-Instalador.exe"
     }
   }
 }
