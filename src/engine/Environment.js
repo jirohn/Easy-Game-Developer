@@ -1,0 +1,139 @@
+// Cielo, niebla, luces y hora del día (con ciclo día/noche opcional)
+// world.time: hora (0-24, por defecto 13) · world.dayCycle: el tiempo pasa solo · world.dayMinutes: minutos reales por día
+import * as THREE from 'three';
+
+const C = (h) => new THREE.Color(h);
+// colores del cielo a lo largo del día
+const NIGHT_SKY = C('#0b1530'), DUSK_SKY = C('#f08a5a'), NIGHT_FOG = C('#0e1830');
+const SUN_DAY = C('#fff4e0'), SUN_LOW = C('#ffb070'), MOON = C('#9fb6ff');
+// colores que mezcla el clima (nublado, tormenta, destello de rayo)
+const CLOUD_SKY = C('#8794a2'), STORM_SKY = C('#46515e'), FLASH_SKY = C('#ffffff');
+const _sky = new THREE.Color(), _fog = new THREE.Color();
+
+export const DAY_DEFAULTS = { time: 13, dayCycle: false, dayMinutes: 12, sunrise: 6.5, sunset: 20 };
+
+export function setupEnvironment(scene, world, parent = scene) {
+  const group = new THREE.Group();
+  group.name = 'Entorno';
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x4a5a3a, 1);
+  const sun = new THREE.DirectionalLight(0xfff4e0, 2.4);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.03;
+  group.add(hemi, sun, sun.target);
+  parent.add(group);
+
+  // estrellas (solo de noche)
+  const N = 900, sp = new Float32Array(N * 3);
+  let seed = 3;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < N; i++) {
+    const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, r = Math.sqrt(1 - u * u);
+    sp[i * 3] = Math.cos(a) * r; sp[i * 3 + 1] = Math.abs(u) * 0.95 + 0.05; sp[i * 3 + 2] = Math.sin(a) * r;
+  }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+  const starMat = new THREE.PointsMaterial({ color: '#ffffff', size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false });
+  const stars = new THREE.Points(sg, starMat);
+  stars.frustumCulled = false; stars.renderOrder = -1; stars.visible = false;
+  stars.onBeforeRender = (r, s, cam) => { stars.position.copy(cam.position); stars.scale.setScalar(Math.min(cam.far * 0.9, 900)); stars.updateMatrixWorld(); };
+  group.add(stars);
+
+  // el clima escribe aquí; setTime() lo mezcla sin quitarle el control a día/noche
+  const env = { group, hemi, sun, stars, nightK: 0, time: 13, world, weather: { rain: 0, clouds: 0, sun: 0, haze: 0, wind: 0, flash: 0 } };
+  let base = null;
+
+  // pone la hora (0-24): sol, luna, colores del cielo y de la niebla, estrellas
+  const setTime = (h) => {
+    if (!base) return;
+    const w = env.world;
+    h = ((h % 24) + 24) % 24;
+    env.time = h;
+    const rise = w.sunrise ?? DAY_DEFAULTS.sunrise, set = w.sunset ?? DAY_DEFAULTS.sunset;
+    const dayLen = set - rise;
+    const u = (h - rise) / dayLen;               // 0 al salir el sol, 1 al ponerse
+    const isDay = u > 0 && u < 1;
+    const nu = ((h - set + 24) % 24) / (24 - dayLen);  // 0..1 durante la noche
+    const elev = isDay ? Math.sin(u * Math.PI) : -Math.sin(nu * Math.PI);
+    const dayK = THREE.MathUtils.smoothstep(elev, -0.12, 0.25);
+    const lowK = isDay ? 1 - THREE.MathUtils.smoothstep(elev, 0.05, 0.45) : 0;   // amanecer / atardecer
+    env.nightK = 1 - THREE.MathUtils.smoothstep(elev, -0.15, 0.08);
+    const ext = base.ext;
+    const W = env.weather || {};
+    const snow = THREE.MathUtils.clamp(W.snow || 0, 0, 1);
+    const clouds = Math.max(THREE.MathUtils.clamp(W.clouds || 0, 0, 1), snow * 0.85);
+    const rain = THREE.MathUtils.clamp(W.rain || 0, 0, 1);
+    const flash = THREE.MathUtils.clamp(W.flash || 0, 0, 1);
+    const haze = THREE.MathUtils.clamp(W.haze || 0, 0, 1);
+    const sunBonus = THREE.MathUtils.clamp((W.sun || 0) - 1, 0, 1);
+    // el sol (y de noche la luna) va de este (+x) a oeste (-x)
+    const az = isDay ? u * Math.PI : nu * Math.PI;
+    const e = Math.max(0.12, Math.abs(elev));
+    sun.position.set(Math.cos(az) * ext * 1.4, ext * 1.5 * e + ext * 0.15, ext * 0.45);
+    sun.target.position.set(0, 0, 0);
+    const dim = 1 - clouds * 0.62 - rain * 0.18;
+    if (dayK > 0.02) {
+      sun.color.copy(SUN_DAY).lerp(SUN_LOW, lowK);
+      sun.intensity = Math.max(0, base.sun * Math.max(0.05, dayK) * (1 - lowK * 0.35) * dim * (1 + sunBonus * 0.25) + flash * base.sun * 0.5);
+    } else {
+      sun.color.copy(MOON);
+      sun.intensity = Math.max(0, base.sun * 0.12 * (1 - clouds * 0.5) + flash * base.sun * 0.3);
+    }
+    hemi.intensity = Math.max(0, base.ambient * (0.22 + 0.78 * dayK) * (1 - clouds * 0.35 + sunBonus * 0.12) + flash * base.ambient * 0.25);
+    hemi.color.set('#ffffff').lerp(MOON, env.nightK * 0.7);
+    _sky.copy(base.sky).lerp(DUSK_SKY, lowK * 0.55).lerp(NIGHT_SKY, env.nightK);
+    if (clouds) _sky.lerp(CLOUD_SKY, clouds * 0.82);
+    if (rain) _sky.lerp(STORM_SKY, rain * 0.62);
+    if (flash) _sky.lerp(FLASH_SKY, flash * 0.85);
+    if (scene.background?.isColor && !env.fogLocked) scene.background.copy(_sky);
+    if (scene.fog && !env.fogLocked) {
+      _fog.copy(_sky).lerp(NIGHT_FOG, env.nightK * 0.4);
+      scene.fog.color.copy(_fog);
+      if (base.fogEnabled) {
+        const thick = THREE.MathUtils.clamp(haze * 0.72 + rain * 0.3 + clouds * 0.18, 0, 0.92);
+        scene.fog.near = base.fogNear * (1 - thick * 0.82);
+        scene.fog.far = base.fogFar * (1 - thick * 0.62);
+      }
+    }
+    if (env.fogLocked) return;
+    starMat.opacity = Math.max(0, env.nightK * 1.1 - 0.1) * (1 - clouds * 0.9 - rain * 0.25);
+    stars.visible = starMat.opacity > 0.01;
+  };
+
+  const apply = (w) => {
+    env.world = w;
+    const ext = (w.size * w.tileSize) / 2;
+    const fogNear = ext * (2.6 - (w.mist || 0) * 2.3), fogFar = ext * (6 - (w.mist || 0) * 4.4);
+    base = { sky: C(w.sky || '#8ec9ff'), sun: w.sun ?? 2.4, ambient: w.ambient ?? 1, ext, fogNear, fogFar, fogEnabled: w.fog !== false };
+    scene.background = base.sky.clone();
+    // sin niebla: una niebla tan lejana que no se ve (así bajo el agua no hay que crearla y no se recompila nada)
+    scene.fog = w.fog === false ? new THREE.Fog(base.sky.clone(), 1e6, 2e6) : new THREE.Fog(base.sky.clone(), fogNear, fogFar);
+    const c = sun.shadow.camera;
+    c.left = -ext * 1.1; c.right = ext * 1.1; c.top = ext * 1.1; c.bottom = -ext * 1.1;
+    c.near = 1; c.far = ext * 5;
+    c.updateProjectionMatrix();
+    setTime(env._ownTime ?? (w.time ?? DAY_DEFAULTS.time));
+  };
+
+  // pasa el tiempo (si el ciclo día/noche está activado)
+  const update = (dt) => {
+    const w = env.world;
+    if (!(env.cycle ?? w?.dayCycle) || env.paused) return;
+    const mins = Math.max(0.1, env.minutes ?? w.dayMinutes ?? DAY_DEFAULTS.dayMinutes);
+    env._ownTime = (env.time + (dt * 24) / (mins * 60)) % 24;
+    setTime(env._ownTime);
+  };
+
+  env.apply = apply;
+  env.setTime = (h) => { env._ownTime = h; setTime(h); };
+  env.applyWeather = () => { if (base && !env.fogLocked) setTime(env.time); };
+  env.update = update;
+  apply(world);
+  return env;
+}
+
+export function fmtHour(h) {
+  h = ((h % 24) + 24) % 24;
+  const hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
+  return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+}

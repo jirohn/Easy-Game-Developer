@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#101217">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com http://localhost:* http://127.0.0.1:*">
+  <title>Easy Game Developer</title>
+  <link rel="icon" type="image/png" href="assets/egd-logo.png">
+  <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+    { "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand"><img class="logo-img" src="assets/egd-logo.png" alt="EGD logo"><span class="brand-name">Easy Game Developer</span><span class="app-ver" id="app-version">v0.1.19</span></div>
+    <div class="editor-select" id="editor-select">
+      <button class="editor-current" id="editor-current" title="Cambiar editor (menú estilo Blender)" aria-haspopup="menu" aria-expanded="false"><span id="editor-current-icon">🧊</span><span id="editor-current-name">Escena</span><span class="editor-caret">▾</span></button>
+      <div class="editor-dropdown hidden" id="editor-dropdown" role="menu">
+        <input id="editor-search" class="em-search" type="text" placeholder="Buscar editor…" autocomplete="off">
+        <div class="em-group">Asistente</div>
+        <button data-tab="agent" title="Agente IA" class="editor-item tab-agent"><span class="em-icon">🤖</span><span class="em-name">Agente IA</span></button>
+        <div class="em-group">Mundo y escena</div>
+        <button data-tab="world" title="Mundo" class="editor-item"><span class="em-icon">🗺️</span><span class="em-name">Mundo</span></button>
+        <button data-tab="scene" title="Escena" class="editor-item"><span class="em-icon">🧊</span><span class="em-name">Escena</span></button>
+        <button data-tab="parts" title="Piezas modulares" class="editor-item"><span class="em-icon">🧩</span><span class="em-name">Parts</span></button>
+        <div class="em-group">Objetos y recursos</div>
+        <button data-tab="characters" title="Personajes" class="editor-item"><span class="em-icon">🧍</span><span class="em-name">Personajes</span></button>
+        <button data-tab="equipment" title="Equipo" class="editor-item"><span class="em-icon">⚔️</span><span class="em-name">Equipo</span></button>
+        <button data-tab="vehicles" title="Vehículos" class="editor-item"><span class="em-icon">🚗</span><span class="em-name">Vehículos</span></button>
+        <button data-tab="models" title="Modelos" class="editor-item"><span class="em-icon">📦</span><span class="em-name">Modelos</span></button>
+        <div class="em-group">Lógica y presentación</div>
+        <button data-tab="scripts" title="Micro-códigos" class="editor-item"><span class="em-icon">⚡</span><span class="em-name">Micro-códigos</span></button>
+        <button data-tab="story" title="Historia: cinemáticas, misiones y gatillos" class="editor-item"><span class="em-icon">🎬</span><span class="em-name">Historia</span></button>
+        <button data-tab="ui" title="Interfaz" class="editor-item"><span class="em-icon">🖼️</span><span class="em-name">Interfaz</span></button>
+        <button data-tab="audio" title="Audio" class="editor-item"><span class="em-icon">🎵</span><span class="em-name">Audio</span></button>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <input id="project-name" title="Nombre del juego">
+    <div class="actions">
+      <button id="btn-undo" class="btn icon" title="Deshacer (Ctrl+Z)">↶</button>
+      <button id="btn-redo" class="btn icon" title="Rehacer (Ctrl+Y)">↷</button>
+      <div class="file-menu">
+        <button id="btn-new" class="btn">Nuevo</button>
+        <button id="btn-open" class="btn">Abrir</button>
+        <button id="btn-save" class="btn" title="Ctrl+S">Guardar</button>
+        <button id="btn-export" class="btn">Exportar juego</button>
+        <button id="btn-gallery" class="btn" title="Galería: lo creado en todos tus proyectos (personajes, vehículos, objetos…)">🗂 Galería</button>
+        <button id="btn-github" class="btn" title="Subir a GitHub y compilar .exe y .apk">🐙 GitHub</button>
+        <button id="btn-gfx" class="btn" title="Calidad gráfica, resolución, posprocesado y pantalla completa">🖥 Gráficos</button>
+        <button id="btn-ai" class="btn" title="Configurar la IA">⚙ IA</button>
+      </div>
+      <button id="btn-menu" class="btn icon mobile-only" title="Archivo">⋯</button>
+      <button id="btn-play" class="btn play" title="F5">▶ Jugar</button>
+    </div>
+  </header>
+  <main id="main">
+    <aside id="left-panel" class="panel"></aside>
+    <div id="left-resizer" class="layout-handle" title="Arrastra para ajustar el panel izquierdo"></div>
+    <section id="viewport">
+      <div id="canvas-host"></div>
+      <div id="viewport-overlay"></div>
+      <div id="center-panel" class="hidden"></div>
+    </section>
+    <div id="right-resizer" class="layout-handle" title="Arrastra para ajustar el panel derecho"></div>
+    <aside id="right-panel" class="panel"></aside>
+    <div id="drawer-backdrop"></div>
+    <div id="play-host" class="hidden"></div>
+  </main>
+  <nav id="mobile-bar">
+    <button id="mb-left" class="btn">☰ Herramientas</button>
+    <button id="mb-right" class="btn">⚙ Propiedades</button>
+  </nav>
+  <footer id="statusbar">
+    <span id="status-text">Listo</span>
+    <div class="spacer"></div>
+    <span id="file-text"></span>
+    <button id="btn-console" class="btn small">Consola (<span id="console-count">0</span>)</button>
+  </footer>
+  <div id="console" class="hidden">
+    <div id="console-resizer" class="layout-handle" title="Arrastra para ajustar la altura de la consola"></div>
+    <div class="console-head">Consola <div class="spacer"></div><button id="console-clear" class="btn small">Limpiar</button><button id="console-close" class="btn small">✕</button></div>
+    <div id="console-body"></div>
+  </div>
+  <div id="toast-host"></div>
+  <script type="module" src="app.js?v=0.1.19"></script>
+</body>
+</html>

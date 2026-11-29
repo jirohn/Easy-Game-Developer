@@ -1,0 +1,16 @@
+{
+  "name": "easy-game-developer",
+  "version": "0.1.20",
+  "description": "Easy Game Developer - motor de juegos 3D con terrenos modulares (Electron + three.js)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0"
+  }
+}

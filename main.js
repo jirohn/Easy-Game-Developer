@@ -1,0 +1,427 @@
+// Easy Game Developer - proceso principal de Electron
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, session } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const APP_VERSION = require('./package.json').version;
+let win = null;
+let splashWin = null;
+let launcherChoice = null;
+let launcherDoneResolve = null;
+const launcherDone = new Promise((r) => { launcherDoneResolve = r; });
+const SPLASH_W = 920;
+const SPLASH_IMG_H = 265; // 920 * 396/1376
+const SPLASH_PANEL_H = 540;
+
+function createSplash() {
+  splashWin = new BrowserWindow({
+    width: SPLASH_W,
+    height: SPLASH_IMG_H,
+    frame: false,
+    transparent: false,
+    backgroundColor: '#101217',
+    resizable: false,
+    center: true,
+    show: false,
+    useContentSize: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  splashWin.loadFile(path.join(__dirname, 'src', 'assets', 'splash.html'));
+  splashWin.once('ready-to-show', () => splashWin.show());
+  splashWin.on('closed', () => { splashWin = null; if (launcherDoneResolve) { launcherDoneResolve(); launcherDoneResolve = null; } });
+  return splashWin;
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1600,
+    height: 950,
+    minWidth: 1100,
+    minHeight: 700,
+    backgroundColor: '#14161b',
+    title: `Easy Game Developer v${APP_VERSION}`,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  Menu.setApplicationMenu(null);
+  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  win.webContents.on('did-finish-load', () => {
+    win.webContents.executeJavaScript(`(function(){var e=document.getElementById('app-version');if(e)e.textContent='v${APP_VERSION}';})()`).catch(() => {});
+  });
+  if (process.argv.includes('--dev')) win.webContents.openDevTools();
+  return win;
+}
+
+ipcMain.handle('launcher:choose', async (_e, choice) => {
+  launcherChoice = choice || { dismiss: true };
+  if (win && !win.isDestroyed()) win.webContents.send('launcher:choice', launcherChoice);
+  if (launcherDoneResolve) { launcherDoneResolve(); launcherDoneResolve = null; }
+  return true;
+});
+ipcMain.handle('launcher:consume', async () => {
+  await launcherDone;
+  const c = launcherChoice;
+  launcherChoice = null;
+  return c;
+});
+ipcMain.handle('launcher:ready', async () => {
+  if (splashWin && !splashWin.isDestroyed()) {
+    const b = splashWin.getContentBounds();
+    const from = b.height;
+    const to = SPLASH_IMG_H + SPLASH_PANEL_H;
+    const centerY = b.y + Math.round(from / 2);
+    const steps = 18;
+    let i = 0;
+    const tick = () => {
+      if (!splashWin || splashWin.isDestroyed()) return;
+      i++;
+      const t = i / steps;
+      const e = 1 - Math.pow(1 - t, 3);
+      const h = Math.round(from + (to - from) * e);
+      const y = Math.round(centerY - h / 2);
+      splashWin.setContentBounds({ x: b.x, y, width: b.width, height: h });
+      if (i < steps) setTimeout(tick, 16);
+      else splashWin.webContents.send('launcher:open');
+    };
+    tick();
+  }
+  return true;
+});
+ipcMain.handle('launcher:about', async () => ({
+  name: 'Easy Game Developer',
+  version: APP_VERSION,
+  electron: process.versions.electron,
+  chrome: process.versions.chrome,
+  node: process.versions.node,
+}));
+
+app.whenReady().then(async () => {
+  // Limpia solo la caché de recursos (JS/CSS). NO borra localStorage ni IndexedDB:
+  // ahí viven los proyectos, ajustes y partidas guardadas del usuario.
+  try { await session.defaultSession.clearCache(); } catch { /* sin caché que limpiar */ }
+  const splash = createSplash();
+  const main = createWindow();
+  const mainReady = new Promise((resolve) => {
+    main.once('ready-to-show', resolve);
+    main.webContents.once('did-fail-load', resolve);
+  });
+  await Promise.all([mainReady, launcherDone]);
+  if (splash && !splash.isDestroyed()) splash.close();
+  if (!main.isDestroyed()) { main.show(); main.focus(); }
+});
+app.on('window-all-closed', () => app.quit());
+
+const safeName = (s) => String(s || 'juego').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-_ ]/g, '').trim().replace(/\s+/g, '-') || 'juego';
+
+// ---------- Proyecto (JSON) ----------
+// Guarda el proyecto completo y, junto a él, cada mapa en maps/<nombre>.map.json
+// carpeta «proyectos» junto a la app: ahí viven los proyectos (y su miniatura <nombre>.thumb.jpg)
+const PROJ_DIR = path.join(__dirname, 'proyectos');
+const thumbOf = (f) => f.replace(/\.egd\.json$|\.json$/i, '') + '.thumb.jpg';
+const insideProj = (f) => path.resolve(f).startsWith(path.resolve(PROJ_DIR) + path.sep);
+
+ipcMain.handle('project:save', async (_e, { json, filePath, maps, assets, thumb, name }) => {
+  let target = filePath;
+  if (!target) {
+    fs.mkdirSync(PROJ_DIR, { recursive: true });
+    const r = await dialog.showSaveDialog(win, {
+      title: 'Guardar proyecto',
+      defaultPath: path.join(PROJ_DIR, safeName(name || 'mi-juego').toLowerCase() + '.egd.json'),
+      filters: [{ name: 'Proyecto Easy Game Dev', extensions: ['json'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    target = r.filePath;
+  }
+  fs.writeFileSync(target, json, 'utf8');
+  // miniatura de la escena (para la ventana de «Nuevo»)
+  if (typeof thumb === 'string' && thumb.startsWith('data:image/jpeg;base64,')) {
+    try { fs.writeFileSync(thumbOf(target), Buffer.from(thumb.slice(23), 'base64')); } catch { /* sin miniatura */ }
+  }
+  // modelos y animaciones (FBX/GLB) en la carpeta assets/ junto al proyecto
+  if (Array.isArray(assets) && assets.length) {
+    const dir = path.dirname(target);
+    for (const a of assets) {
+      const file = path.resolve(dir, a.rel);
+      if (!file.startsWith(path.resolve(dir))) continue;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (!fs.existsSync(file) || fs.statSync(file).size !== a.data.byteLength) fs.writeFileSync(file, Buffer.from(a.data));
+    }
+  }
+  if (Array.isArray(maps) && maps.length) {
+    const mapsDir = path.join(path.dirname(target), 'maps');
+    fs.mkdirSync(mapsDir, { recursive: true });
+    for (const m of maps) fs.writeFileSync(path.join(mapsDir, safeName(m.name) + '.map.json'), m.json, 'utf8');
+  }
+  return target;
+});
+
+ipcMain.handle('project:open', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Abrir proyecto',
+    filters: [{ name: 'Proyecto Easy Game Dev', extensions: ['json'] }],
+    properties: ['openFile'],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return { filePath: r.filePaths[0], json: fs.readFileSync(r.filePaths[0], 'utf8') };
+});
+
+// proyectos guardados en la carpeta «proyectos» (con su miniatura)
+ipcMain.handle('projects:list', async () => {
+  fs.mkdirSync(PROJ_DIR, { recursive: true });
+  const out = [];
+  for (const f of fs.readdirSync(PROJ_DIR)) {
+    if (!/\.egd\.json$/i.test(f)) continue;
+    const file = path.join(PROJ_DIR, f);
+    try {
+      const st = fs.statSync(file);
+      // el nombre está al principio del archivo: no hace falta leerlo entero
+      const fd = fs.openSync(file, 'r'), buf = Buffer.alloc(4096); fs.readSync(fd, buf, 0, 4096, 0); fs.closeSync(fd);
+      const m = /"name"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(buf.toString('utf8'));
+      let name = f.replace(/\.egd\.json$/i, '');
+      try { if (m) name = JSON.parse('"' + m[1] + '"'); } catch { /* nombre del archivo */ }
+      const t = thumbOf(file);
+      const thumb = fs.existsSync(t) ? 'data:image/jpeg;base64,' + fs.readFileSync(t).toString('base64') : null;
+      out.push({ file, name, date: st.mtimeMs, size: st.size, thumb });
+    } catch { /* archivo raro */ }
+  }
+  return out.sort((a, b) => b.date - a.date);
+});
+ipcMain.handle('projects:read', async (_e, file) => {
+  if (!insideProj(file) || !fs.existsSync(file)) return null;
+  return { filePath: file, json: fs.readFileSync(file, 'utf8') };
+});
+// importar un proyecto de otra carpeta: se copia (con sus modelos, mapas y miniatura) a «proyectos»
+ipcMain.handle('projects:import', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Importar proyecto', filters: [{ name: 'Proyecto Easy Game Dev', extensions: ['json'] }], properties: ['openFile'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const src = r.filePaths[0], srcDir = path.dirname(src);
+  fs.mkdirSync(PROJ_DIR, { recursive: true });
+  if (path.resolve(srcDir) === path.resolve(PROJ_DIR)) return { filePath: src, json: fs.readFileSync(src, 'utf8') };
+  const json = fs.readFileSync(src, 'utf8');
+  const base = path.basename(src).replace(/\.egd\.json$|\.json$/i, '');
+  let dst = path.join(PROJ_DIR, base + '.egd.json'), n = 2;
+  while (fs.existsSync(dst)) dst = path.join(PROJ_DIR, `${base}-${n++}.egd.json`);
+  fs.writeFileSync(dst, json, 'utf8');
+  const copy = (a, b) => { try { if (fs.existsSync(a) && !fs.existsSync(b)) { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.copyFileSync(a, b); } } catch { /* sigue */ } };
+  copy(thumbOf(src), thumbOf(dst));
+  // archivos de modelos que usa (assets/<id>.<ext>) y sus mapas
+  try {
+    const p = JSON.parse(json);
+    for (const [id, m] of Object.entries(p.assets || {})) { const rel = m.rel || `assets/${id}.${m.ext || 'bin'}`; copy(path.resolve(srcDir, rel), path.resolve(PROJ_DIR, rel)); }
+  } catch { /* sin assets */ }
+  try { for (const f of fs.readdirSync(path.join(srcDir, 'maps'))) copy(path.join(srcDir, 'maps', f), path.join(PROJ_DIR, 'maps', f)); } catch { /* sin mapas */ }
+  return { filePath: dst, json };
+});
+ipcMain.handle('projects:folder', async () => { fs.mkdirSync(PROJ_DIR, { recursive: true }); await shell.openPath(PROJ_DIR); });
+
+ipcMain.handle('asset:read', async (_e, { projectFile, rel }) => {
+  const dir = path.resolve(path.dirname(projectFile));
+  const file = path.resolve(dir, rel);
+  if (!file.startsWith(dir) || !fs.existsSync(file)) return null;
+  return new Uint8Array(fs.readFileSync(file));
+});
+
+// ---------- Descargar modelos (GLB/GLB) desde una URL ----------
+// Se hace aquí, fuera del renderer, para no depender de CORS ni de la política de contenidos.
+const MAX_MODEL_BYTES = 200 * 1024 * 1024;
+ipcMain.handle('asset:download', async (_e, rawUrl) => {
+  let url;
+  try { url = new URL(String(rawUrl)); } catch { throw new Error('La URL no es válida'); }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Solo se permiten enlaces http o https');
+
+  let res;
+  try {
+    res = await fetch(url, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(90000),
+      headers: { 'user-agent': 'EasyGameDeveloper/0.1', accept: '*/*' },
+    });
+  } catch (e) {
+    if (e.name === 'TimeoutError' || /abort/i.test(e.message)) throw new Error('La descarga tardó demasiado (90 s). Prueba con otro enlace o descarga el archivo a mano.');
+    throw new Error('No se pudo conectar con el servidor: ' + e.message);
+  }
+  if (!res.ok) throw new Error(`El servidor respondió ${res.status} ${res.statusText}`.trim());
+  const declared = Number(res.headers.get('content-length') || 0);
+  if (declared > MAX_MODEL_BYTES) throw new Error('El archivo pesa más de 200 MB: descárgalo tú y usa «⬆ Importar modelo».');
+
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body) {
+    size += chunk.byteLength;
+    if (size > MAX_MODEL_BYTES) throw new Error('El archivo pesa más de 200 MB: descárgalo tú y usa «⬆ Importar modelo».');
+    chunks.push(Buffer.from(chunk));
+  }
+
+  let name = '';
+  try { name = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() || ''); } catch { /* nombre raro */ }
+  name = name.replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 120) || 'modelo.glb';
+  let ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+  const type = String(res.headers.get('content-type') || '').toLowerCase();
+  if (!['glb', 'gltf', 'fbx', 'obj', 'zip'].includes(ext)) {
+    if (/zip/.test(type)) ext = 'zip';
+    else if (/gltf-binary|model\/glb|\bglb\b/.test(type)) ext = 'glb';
+    else if (/model\/gltf|application\/json/.test(type)) ext = 'gltf';
+    else if (/\bfbx\b/.test(type)) ext = 'fbx';
+  }
+  if (!ext) throw new Error('El enlace no parece un modelo (GLB, FBX, OBJ o ZIP). Usa el enlace directo al archivo.');
+  name = name.replace(/\.[^.]*$/, '') + '.' + ext;
+  return { data: new Uint8Array(Buffer.concat(chunks)), name, size };
+});
+
+// ---------- Guardar texturas de modelos en el ordenador ----------
+const IMG_EXT = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'avif']);
+const imgName = (s) => String(s || 'textura').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
+ipcMain.handle('asset:saveAs', async (_e, { name, ext, data } = {}) => {
+  const e = String(ext || '').replace(/^\./, '').toLowerCase();
+  if (!IMG_EXT.has(e)) throw new Error('Formato de imagen no soportado: ' + (e || 'desconocido'));
+  const base = imgName(name);
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Guardar textura',
+    defaultPath: base.toLowerCase().endsWith('.' + e) ? base : base + '.' + e,
+    filters: [{ name: 'Imagen ' + e.toUpperCase(), extensions: [e] }, { name: 'Todas', extensions: ['*'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, Buffer.from(data || []));
+  return r.filePath;
+});
+
+ipcMain.handle('asset:saveMany', async (_e, files = []) => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Carpeta donde guardar las texturas',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (r.canceled || !r.filePaths[0]) return 0;
+  let n = 0;
+  for (const f of files) {
+    if (!f?.name || !f?.data) continue;
+    fs.writeFileSync(path.join(r.filePaths[0], imgName(f.name)), Buffer.from(f.data));
+    n++;
+  }
+  return n;
+});
+
+// ---------- Buscar modelos gratis en varias webs (y traer sus miniaturas) ----------
+const modelSearch = require('./model-search');
+ipcMain.handle('model:search', async (_e, { query, opts } = {}) => modelSearch.search(String(query || ''), opts || {}));
+
+// ---------- IA (desde el proceso principal: sin problemas de CORS) ----------
+const ai = require('./ai');
+ipcMain.handle('ai:chat', async (_e, { settings, system, user, maxTokens }) => ai.chat(settings, system, user, maxTokens));
+ipcMain.handle('ai:models', async (_e, { settings }) => ai.models(settings));
+
+// ---------- Mapas sueltos (JSON) ----------
+ipcMain.handle('map:save', async (_e, { json, name }) => {
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Guardar mapa',
+    defaultPath: safeName(name) + '.map.json',
+    filters: [{ name: 'Mapa Easy Game Dev', extensions: ['json'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, json, 'utf8');
+  return r.filePath;
+});
+
+ipcMain.handle('map:open', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Cargar mapa',
+    filters: [{ name: 'Mapa Easy Game Dev', extensions: ['json'] }],
+    properties: ['openFile'],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return { filePath: r.filePaths[0], json: fs.readFileSync(r.filePaths[0], 'utf8') };
+});
+
+// ---------- Exportar juego jugable ----------
+const exporter = require('./exporter');
+const github = require('./github');
+const ENGINE_DIR = path.join(__dirname, 'src', 'engine');
+const THREE_DIR = path.join(__dirname, 'node_modules', 'three');
+
+ipcMain.handle('project:export', async (_e, { json, name, assets, branding }) => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Elige la carpeta donde exportar el juego',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const out = path.join(r.filePaths[0], exporter.safeName(name));
+  const files = [...exporter.gameFiles({ json, name, assets, branding, engineDir: ENGINE_DIR }), ...exporter.threeLibFiles(THREE_DIR)];
+  for (const f of files) {
+    const target = path.join(out, f.path);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, f.data);
+  }
+  return out;
+});
+
+// ---------- GitHub: subir y compilar en la nube ----------
+ipcMain.handle('github:user', async (_e, { token }) => github.user(token));
+
+ipcMain.handle('github:push', async (e, { token, repo, isPrivate, includeSource, platforms, json, name, assets, branding }) => {
+  const files = exporter.gameFiles({ json, name, assets, branding, platforms, engineDir: ENGINE_DIR, includeSource });
+  const stamp = new Date().toLocaleString('es-ES');
+  return github.push({
+    token, repo, isPrivate, files,
+    message: `Actualizar «${name}» desde Easy Game Developer (${stamp}) · ${(platforms || []).join(', ')}`,
+    onProgress: (msg) => e.sender.send('github:progress', msg),
+  });
+});
+
+ipcMain.handle('github:status', async (_e, payload) => github.status(payload));
+
+ipcMain.handle('shell:open', async (_e, url) => {
+  if (/^https:\/\//.test(String(url))) await shell.openExternal(url);
+});
+
+// ---------- Galería de EGD (compartida entre todos los proyectos) ----------
+// En la carpeta de datos de la app: galeria/index.json, galeria/items/<id>.json y galeria/assets/<archivo>
+const galDir = () => path.join(app.getPath('userData'), 'galeria');
+const galFile = (gid) => path.join(galDir(), 'items', String(gid).replace(/[^a-zA-Z0-9_-]/g, '_') + '.json');
+const galAsset = (id, ext) => path.join(galDir(), 'assets', String(id).replace(/[^a-zA-Z0-9_-]/g, '_') + '.' + String(ext || 'bin').replace(/[^a-zA-Z0-9]/g, ''));
+function galIndex() {
+  try { return JSON.parse(fs.readFileSync(path.join(galDir(), 'index.json'), 'utf8')); } catch { return []; }
+}
+function galWriteIndex(list) {
+  fs.mkdirSync(galDir(), { recursive: true });
+  fs.writeFileSync(path.join(galDir(), 'index.json'), JSON.stringify(list), 'utf8');
+}
+ipcMain.handle('gallery:list', async () => galIndex());
+ipcMain.handle('gallery:get', async (_e, gid) => { try { return JSON.parse(fs.readFileSync(galFile(gid), 'utf8')); } catch { return null; } });
+ipcMain.handle('gallery:hasAssets', async (_e, list) => (list || []).filter((a) => fs.existsSync(galAsset(a.id, a.ext))).map((a) => a.id));
+ipcMain.handle('gallery:put', async (_e, { entry, assets }) => {
+  fs.mkdirSync(path.join(galDir(), 'items'), { recursive: true });
+  fs.mkdirSync(path.join(galDir(), 'assets'), { recursive: true });
+  for (const a of assets || []) {
+    const f = galAsset(a.id, a.ext);
+    if (!fs.existsSync(f) || fs.statSync(f).size !== a.data.byteLength) fs.writeFileSync(f, Buffer.from(a.data));
+  }
+  fs.writeFileSync(galFile(entry.gid), JSON.stringify(entry), 'utf8');
+  const { data, ...head } = entry;
+  const list = galIndex().filter((x) => x.gid !== entry.gid);
+  list.push(head);
+  galWriteIndex(list);
+  return true;
+});
+ipcMain.handle('gallery:asset', async (_e, { id, ext }) => {
+  const f = galAsset(id, ext);
+  return fs.existsSync(f) ? new Uint8Array(fs.readFileSync(f)) : null;
+});
+ipcMain.handle('gallery:delete', async (_e, gid) => {
+  const list = galIndex().filter((x) => x.gid !== gid);
+  galWriteIndex(list);
+  try { fs.unlinkSync(galFile(gid)); } catch { /* ya no estaba */ }
+  // borra los archivos que ya no usa nadie
+  const used = new Set(list.flatMap((x) => Object.keys(x.assets || {})));
+  try {
+    for (const f of fs.readdirSync(path.join(galDir(), 'assets'))) if (!used.has(f.replace(/\.[^.]+$/, ''))) fs.unlinkSync(path.join(galDir(), 'assets', f));
+  } catch { /* sin carpeta */ }
+  return true;
+});
+ipcMain.handle('gallery:folder', async () => { fs.mkdirSync(galDir(), { recursive: true }); await shell.openPath(galDir()); });

@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Easy Game Developer</title>
+  <style>
+    :root { --bg:#101217; --panel:#171a21; --panel2:#1d212b; --line:#2a2f3a; --text:#e8eaef; --muted:#98a1b3; --accent:#e8b45e; --accent2:#4fd1ff; }
+    * { box-sizing: border-box; }
+    html, body { margin:0; width:100%; height:100%; overflow:hidden; background:var(--bg); color:var(--text); font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+    body { display:flex; flex-direction:column; }
+    .splash { flex:0 0 auto; width:100%; background:#101217; -webkit-app-region: drag; line-height:0; position:relative; }
+    .splash > img { width:100%; height:auto; display:block; aspect-ratio: 1376 / 396; object-fit: fill; }
+    .nir-wrap { position:absolute; right:14px; bottom:12px; height:68px; width:auto; z-index:2; opacity:0; transform: scale(.85) rotate(-720deg); transform-origin:center center; filter: drop-shadow(0 2px 8px rgba(0,0,0,.55)); pointer-events:auto; cursor:default; }
+    .nir-wrap.enter { animation: nir-enter 900ms cubic-bezier(.22,.9,.25,1) 100ms forwards; }
+    .nir-wrap .nir-logo { height:68px; width:auto; max-width:none; display:block; aspect-ratio:auto; object-fit:contain; }
+    @keyframes nir-enter {
+      0%   { opacity:0; transform: scale(.8) rotate(-720deg); filter: drop-shadow(0 0 0 rgba(232,180,94,0)) brightness(.8); }
+      12%  { opacity:1; transform: scale(.95) rotate(-500deg); filter: drop-shadow(0 0 16px rgba(232,180,94,.45)) brightness(1.05); }
+      40%  { opacity:1; transform: scale(1)    rotate(-160deg); filter: drop-shadow(0 0 14px rgba(232,180,94,.3)) brightness(1.03); }
+      62%  { opacity:1; transform: scale(1.06) rotate(14deg);   filter: drop-shadow(0 0 12px rgba(232,180,94,.3)) brightness(1.04); }
+      78%  { opacity:1; transform: scale(.97)  rotate(-6deg);   filter: drop-shadow(0 0 8px rgba(232,180,94,.18)) brightness(1.01); }
+      100% { opacity:1; transform: scale(1)    rotate(0deg);    filter: drop-shadow(0 2px 8px rgba(0,0,0,.55)) brightness(1); }
+    }
+    .panel { flex:1 1 auto; min-height:0; background:linear-gradient(180deg, rgba(23,26,33,.98), rgba(23,26,33,1)); border-top:1px solid var(--line); padding:14px 16px; display:flex; flex-direction:column; gap:12px; opacity:0; transform:translateY(-10px); transition:opacity .35s ease, transform .35s cubic-bezier(.2,.9,.2,1); -webkit-app-region: no-drag; }
+    .panel.open { opacity:1; transform:translateY(0); }
+    .head { display:flex; align-items:center; gap:10px; }
+    .head .logo { height: 34px; width: auto; max-width: 150px; flex: 0 0 auto; display: block; object-fit: contain; }
+    .head .title { font-weight:700; font-size:14px; letter-spacing:.02em; }
+    .head .sub { color:var(--muted); font-size:12px; }
+    .head .spacer { flex:1; }
+    .content { overflow:auto; display:flex; flex-direction:column; gap:14px; padding-right:2px; min-height:0; flex:1 1 auto; }
+    .section h3 { margin:0 0 8px; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); display:flex; align-items:center; gap:8px; }
+    .section h3::after { content:''; flex:1; height:1px; background:var(--line); }
+    .templates { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
+    .tpl, .proj, .btn { font:inherit; color:var(--text); background:var(--panel2); border:1px solid var(--line); border-radius:10px; cursor:pointer; }
+    .tpl { text-align:left; padding:12px; display:flex; flex-direction:column; gap:4px; min-height:74px; }
+    .tpl:hover, .proj:hover, .btn:hover { border-color:#445066; background:#232836; }
+    .tpl b { font-size:13px; }
+    .tpl span { color:var(--muted); font-size:12px; line-height:1.4; }
+    .projects { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px,1fr)); gap:8px; }
+    .proj { text-align:left; padding:0; overflow:hidden; display:flex; flex-direction:column; }
+    .proj .thumb { width:100%; aspect-ratio:16/9; object-fit:cover; display:block; background:#0f1218; }
+    .proj .noimg { width:100%; aspect-ratio:16/9; display:grid; place-items:center; color:#556; font-size:28px; background:#0f1218; }
+    .proj .meta { padding:8px 10px; display:flex; flex-direction:column; gap:2px; }
+    .proj b { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .proj span { color:var(--muted); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .empty { color:var(--muted); font-size:12px; padding:10px 0; }
+    .footer { display:flex; gap:8px; align-items:center; padding-top:2px; }
+    .spacer { flex:1; }
+    .btn { padding:8px 12px; border-radius:8px; font-size:12px; }
+    .btn.primary { background:#2b313d; }
+    .modal { position:absolute; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; padding:20px; z-index:10; -webkit-app-region:no-drag; }
+    .modal.show { display:flex; }
+    .modal-card { width:min(560px,100%); max-height:100%; overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; box-shadow:0 20px 60px rgba(0,0,0,.45); }
+    .modal-card h2 { margin:0 0 10px; font-size:18px; }
+    .modal-card p, .modal-card li { color:var(--muted); line-height:1.6; font-size:13px; }
+    .modal-card ul { margin:8px 0 0 18px; padding:0; }
+    .modal-actions { display:flex; justify-content:flex-end; margin-top:14px; }
+    ::-webkit-scrollbar { width:10px; height:10px; }
+    ::-webkit-scrollbar-thumb { background:#2f3440; border-radius:6px; border:2px solid transparent; background-clip:padding-box; }
+  </style>
+</head>
+<body>
+  <div class="splash"><img src="egd-splash.jpg" alt="Easy Game Developer"><div class="nir-wrap" id="nir-wrap"><img class="nir-logo" src="nir-logo.png" alt="Nerds in Room"></div></div>
+
+  <div class="panel" id="panel">
+    <div class="head">
+      <img class="logo" src="egd-logo.png" alt="EGD">
+      <div>
+        <div class="title">Easy Game Developer</div>
+        <div class="sub" id="launcher-sub">Cargando entorno 3D…</div>
+      </div>
+      <div class="spacer"></div>
+    </div>
+
+    <div class="content">
+      <div class="section">
+        <h3>Crear nuevo</h3>
+        <div class="templates">
+          <button class="tpl" data-template="empty"><b>📄 Proyecto vacío</b><span>Terreno plano y un punto de inicio. Para empezar desde cero.</span></button>
+          <button class="tpl" data-template="demo"><b>🏝️ Isla de ejemplo</b><span>Nivel pequeño con monedas, llave, puerta, enemigo y meta.</span></button>
+          <button class="tpl" data-template="sanborondon"><b>🌋 Isla de San Borondón</b><span>Isla volcánica con pueblo canario, ermita, torre, barranco y muelle.</span></button>
+        </div>
+      </div>
+      <div class="section">
+        <h3>Proyectos recientes</h3>
+        <div class="projects" id="projects"><div class="empty">Cargando proyectos…</div></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <button class="btn" id="btn-help">Ayuda</button>
+      <button class="btn" id="btn-about">Acerca de</button>
+      <div class="spacer"></div>
+      <button class="btn primary" id="btn-close">Cerrar</button>
+    </div>
+  </div>
+
+  <div class="modal" id="modal">
+    <div class="modal-card">
+      <h2 id="modal-title"></h2>
+      <div id="modal-body"></div>
+      <div class="modal-actions"><button class="btn primary" id="modal-ok">Aceptar</button></div>
+    </div>
+  </div>
+
+  <script>
+    const panel = document.getElementById('panel');
+    const projectsEl = document.getElementById('projects');
+    const modal = document.getElementById('modal');
+    const modalTitle = document.getElementById('modal-title');
+    const modalBody = document.getElementById('modal-body');
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    const when = (t) => { try { return new Date(t).toLocaleDateString('es-ES', { day:'numeric', month:'short', year:'numeric' }); } catch { return ''; } };
+    const openModal = (title, html) => { modalTitle.textContent = title; modalBody.innerHTML = html; modal.classList.add('show'); };
+    const closeModal = () => modal.classList.remove('show');
+    document.getElementById('modal-ok').onclick = closeModal;
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+    async function choose(choice) {
+      try { await window.egd.launcher.choose(choice); } catch (e) { console.error(e); }
+    }
+
+    document.querySelectorAll('[data-template]').forEach((btn) => {
+      btn.onclick = () => choose({ template: btn.dataset.template });
+    });
+    document.getElementById('btn-close').onclick = () => choose({ dismiss: true });
+
+    document.getElementById('btn-about').onclick = async () => {
+      try {
+        const a = await window.egd.launcher.about();
+        openModal('Acerca de', `<p><b>${esc(a.name)}</b></p><p>Versión: ${esc(a.version)}</p><p>Electron: ${esc(a.electron)} · Chrome: ${esc(a.chrome)} · Node: ${esc(a.node)}</p><p>Easy Game Developer es un entorno para crear juegos de forma visual y con ayuda de IA.</p>`);
+      } catch {
+        openModal('Acerca de', '<p>Easy Game Developer</p>');
+      }
+    };
+
+    document.getElementById('btn-help').onclick = () => {
+      openModal('Ayuda', `<p>Desde esta pantalla puedes empezar rápido:</p><ul><li><b>Plantillas</b>: crea un proyecto nuevo con una base lista.</li><li><b>Proyectos recientes</b>: abre un proyecto guardado en la carpeta <code>proyectos</code>.</li><li><b>Cerrar</b>: entra al editor con el último estado/autoguardado.</li></ul><p>Dentro del editor: <b>Ctrl+S</b> guarda, <b>F5</b> juega, y el menú de archivo permite abrir, exportar y configurar.</p>`);
+    };
+
+    async function loadProjects() {
+      try {
+        const list = await window.egd.projects.list();
+        if (!list.length) {
+          projectsEl.innerHTML = '<div class="empty">Todavía no hay proyectos guardados. Guarda uno desde el editor y aparecerá aquí.</div>';
+          return;
+        }
+        projectsEl.innerHTML = list.map((p) => `
+          <button class="proj" data-file="${esc(p.file)}" title="${esc(p.file)}">
+            ${p.thumb ? `<img class="thumb" src="${p.thumb}" alt="">` : '<div class="noimg">🗂</div>'}
+            <div class="meta"><b>${esc(p.name)}</b><span>${when(p.date)} · ${(p.size / 1048576).toFixed(1)} MB</span></div>
+          </button>`).join('');
+        projectsEl.querySelectorAll('[data-file]').forEach((btn) => {
+          btn.onclick = () => choose({ file: btn.dataset.file });
+        });
+      } catch (e) {
+        projectsEl.innerHTML = '<div class="empty">No se pudieron cargar los proyectos recientes.</div>';
+      }
+    }
+
+    loadProjects();
+    const openPanel = () => {
+      const sub = document.getElementById('launcher-sub');
+      if (sub) sub.textContent = 'Proyectos recientes y plantillas';
+      panel.classList.add('open');
+    };
+    if (window.egd?.launcher?.onOpen) window.egd.launcher.onOpen(openPanel);
+    else setTimeout(openPanel, 1200);
+
+    // NIR logo: animaci?n elegante + sonidito estilo Game Boy
+    function playGbChime() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        const now = ctx.currentTime + 0.02;
+
+        const master = ctx.createGain();
+        master.gain.setValueAtTime(0.0001, now);
+        master.gain.exponentialRampToValueAtTime(0.48, now + 0.02);
+        master.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
+
+        const dry = ctx.createGain(); dry.gain.value = 0.85;
+        const wet = ctx.createGain(); wet.gain.value = 0.45;
+        master.connect(dry); dry.connect(ctx.destination);
+
+        const convolver = ctx.createConvolver();
+        const len = Math.floor(ctx.sampleRate * 2.2);
+        const impulse = ctx.createBuffer(2, len, ctx.sampleRate);
+        for (let ch = 0; ch < 2; ch++) {
+          const d = impulse.getChannelData(ch);
+          for (let i = 0; i < len; i++) { const t = i / len; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 3.0) * 0.45; }
+        }
+        convolver.buffer = impulse;
+        master.connect(convolver); convolver.connect(wet); wet.connect(ctx.destination);
+
+        const delay = ctx.createDelay(0.5);
+        delay.delayTime.value = 0.14;
+        const fb = ctx.createGain(); fb.gain.value = 0.12;
+        const delayOut = ctx.createGain(); delayOut.gain.value = 0.16;
+        master.connect(delay);
+        delay.connect(fb); fb.connect(delay);
+        delay.connect(delayOut); delayOut.connect(ctx.destination);
+
+        const notes = [
+          { f: 523.25,  t: 0.00, d: 0.16, g: 0.55 },
+          { f: 659.25,  t: 0.14, d: 0.18, g: 0.55 },
+          { f: 1046.50, t: 0.30, d: 0.70, g: 0.62 },
+        ];
+        notes.forEach((n, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = i === 2 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(n.f, now + n.t);
+          gain.gain.setValueAtTime(0.0001, now + n.t);
+          gain.gain.exponentialRampToValueAtTime(n.g, now + n.t + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.d);
+          osc.connect(gain); gain.connect(master);
+          osc.start(now + n.t); osc.stop(now + n.t + n.d + 0.03);
+
+          const oscSq = ctx.createOscillator();
+          const gSq = ctx.createGain();
+          oscSq.type = 'square';
+          oscSq.frequency.setValueAtTime(n.f, now + n.t);
+          gSq.gain.setValueAtTime(0.0001, now + n.t);
+          gSq.gain.exponentialRampToValueAtTime(n.g * 0.18, now + n.t + 0.01);
+          gSq.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.d * 0.85);
+          oscSq.connect(gSq); gSq.connect(master);
+          oscSq.start(now + n.t); oscSq.stop(now + n.t + n.d + 0.03);
+
+          if (i === 2) {
+            const o2 = ctx.createOscillator();
+            const g2 = ctx.createGain();
+            o2.type = 'sine';
+            o2.frequency.setValueAtTime(n.f * 2, now + n.t);
+            g2.gain.setValueAtTime(0.0001, now + n.t);
+            g2.gain.exponentialRampToValueAtTime(0.18, now + n.t + 0.015);
+            g2.gain.exponentialRampToValueAtTime(0.0001, now + n.t + 0.55);
+            o2.connect(g2); g2.connect(master);
+            o2.start(now + n.t); o2.stop(now + n.t + 0.6);
+          }
+        });
+        setTimeout(() => { try { ctx.close(); } catch {} }, 3000);
+      } catch (e) {}
+    }
+
+    function enterNirLogo() {
+      const nir = document.getElementById('nir-wrap');
+      if (!nir || nir.classList.contains('enter')) return;
+      nir.classList.add('enter');
+      setTimeout(playGbChime, 750);
+    }
+
+    window.addEventListener('load', () => {
+      // peque?o retardo para que se aprecie la entrada
+      setTimeout(enterNirLogo, 120);
+    });
+  </script>
+</body>
+</html>

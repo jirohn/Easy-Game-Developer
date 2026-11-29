@@ -1,0 +1,52 @@
+// Puente seguro entre la interfaz y el sistema de archivos
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('egd', {
+  saveProject: (json, filePath, maps, assets, extra = {}) => ipcRenderer.invoke('project:save', { json, filePath, maps, assets, ...extra }),
+  projects: {
+    list: () => ipcRenderer.invoke('projects:list'),
+    read: (file) => ipcRenderer.invoke('projects:read', file),
+    import: () => ipcRenderer.invoke('projects:import'),
+    folder: () => ipcRenderer.invoke('projects:folder'),
+  },
+  openProject: () => ipcRenderer.invoke('project:open'),
+  readAsset: (projectFile, rel) => ipcRenderer.invoke('asset:read', { projectFile, rel }),
+  downloadAsset: (url) => ipcRenderer.invoke('asset:download', url),
+  saveAsset: (payload) => ipcRenderer.invoke('asset:saveAs', payload),
+  saveAssets: (files) => ipcRenderer.invoke('asset:saveMany', files),
+  searchModels: (query, opts) => ipcRenderer.invoke('model:search', { query, opts }),
+  saveMap: (json, name) => ipcRenderer.invoke('map:save', { json, name }),
+  openMap: () => ipcRenderer.invoke('map:open'),
+  exportGame: (json, name, assets, branding) => ipcRenderer.invoke('project:export', { json, name, assets, branding }),
+  aiChat: (payload) => ipcRenderer.invoke('ai:chat', payload),
+  aiModels: (payload) => ipcRenderer.invoke('ai:models', payload),
+  github: {
+    user: (token) => ipcRenderer.invoke('github:user', { token }),
+    push: (payload) => ipcRenderer.invoke('github:push', payload),
+    status: (payload) => ipcRenderer.invoke('github:status', payload),
+    onProgress: (cb) => {
+      const fn = (_e, msg) => cb(msg);
+      ipcRenderer.on('github:progress', fn);
+      return () => ipcRenderer.removeListener('github:progress', fn);
+    },
+  },
+  openExternal: (url) => ipcRenderer.invoke('shell:open', url),
+  launcher: {
+    choose: (choice) => ipcRenderer.invoke('launcher:choose', choice),
+    consume: () => ipcRenderer.invoke('launcher:consume'),
+    ready: () => ipcRenderer.invoke('launcher:ready'),
+    about: () => ipcRenderer.invoke('launcher:about'),
+    onOpen: (cb) => { const fn = () => cb(); ipcRenderer.on('launcher:open', fn); return () => ipcRenderer.removeListener('launcher:open', fn); },
+    onChoice: (cb) => { const fn = (_e, choice) => cb(choice); ipcRenderer.on('launcher:choice', fn); return () => ipcRenderer.removeListener('launcher:choice', fn); },
+  },
+  // galería compartida entre proyectos (personajes, vehículos, objetos, modelos…)
+  gallery: {
+    list: () => ipcRenderer.invoke('gallery:list'),
+    get: (gid) => ipcRenderer.invoke('gallery:get', gid),
+    put: (entry, assets) => ipcRenderer.invoke('gallery:put', { entry, assets }),
+    hasAssets: (list) => ipcRenderer.invoke('gallery:hasAssets', list),
+    asset: (id, ext) => ipcRenderer.invoke('gallery:asset', { id, ext }),
+    remove: (gid) => ipcRenderer.invoke('gallery:delete', gid),
+    folder: () => ipcRenderer.invoke('gallery:folder'),
+  },
+});
