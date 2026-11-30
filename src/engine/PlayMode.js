@@ -317,6 +317,10 @@ class PlayerHandle {
   get canJump() { return this.game.p.canJump !== false; }
   set canJump(v) { this.game.p.canJump = !!v; }
   get forward() { const y = this.game.camYaw; return new V(Math.sin(y), 0, Math.cos(y)); }
+  // gira la cámara/jugador para mirar hacia un punto u objeto
+  face(t) { const v = t?.isVector3 ? t : t?.position || t; if (!v) return; const p = this.game.p.pos; const y = Math.atan2(v.x - p.x, v.z - p.z); this.game.camYaw = y; this.game.p.facing = y; }
+  get yaw() { return this.game.camYaw / DEG; }
+  set yaw(d) { this.game.camYaw = (+d || 0) * DEG; this.game.p.facing = this.game.camYaw; }
   push(x = 0, y = 0, z = 0) { const p = this.game.p; const v = x?.isVector3 ? x : new V(x, y, z); p.vel.add(v); if (v.y > 0) p.onGround = false; }
   setVelocity(x = 0, y = 0, z = 0) { const p = this.game.p; if (x?.isVector3) p.vel.copy(x); else p.vel.set(x, y, z); if (p.vel.y > 0) p.onGround = false; }
   // vehículos
@@ -767,7 +771,79 @@ export class PlayMode {
         };
       })(),
       pause: () => game.pause(),
+      // cámara del juego (THREE.PerspectiveCamera): posición, orientación, getWorldDirection…
+      get camera() { return game.camera; },
+      // ¿se ven a y b? (nada sólido entre medias: muros, puertas cerradas, muebles). a/b: Vector3 o handle (usa sus ojos)
+      lineOfSight: (a, b, o = {}) => game.lineOfSight(a, b, o),
+      // Botones táctiles extra (Android): api.touch.add('🔦', 'KeyF') o { hold: true } para mantener pulsado
+      touch: {
+        add: (label, code, o = {}) => game.addTouchButton(label, code, o),
+        get enabled() { return !!game.touchMode; },
+      },
     };
+  }
+
+  // ---------- Línea de visión (raycast contra lo sólido) ----------
+  _eyeOf(t, h = 1.6) {
+    if (t?.isVector3) return t.clone();
+    if (t?.isPlayer) return new V(this.p.pos.x, this.p.pos.y + 1.5, this.p.pos.z);
+    if (t?.position?.isVector3) return new V(t.position.x, t.position.y + (t.type === 'npc' ? h : 0), t.position.z);
+    return new V(t?.x || 0, t?.y || 0, t?.z || 0);
+  }
+
+  lineOfSight(a, b, o = {}) {
+    const from = this._eyeOf(a), to = this._eyeOf(b);
+    const dir = new V().subVectors(to, from);
+    const dist = dir.length();
+    if (dist < 0.05) return true;
+    dir.divideScalar(dist);
+    const ray = (this._losRay ??= new THREE.Raycaster());
+    ray.set(from, dir);
+    ray.near = 0.05;
+    ray.far = Math.max(0.05, dist - 0.1);
+    const skip = new Set([a, b, ...(o.ignore || [])].filter((x) => x && !x.isVector3));
+    const objs = [];
+    for (const h of this.handles) {
+      if (h.destroyed || !h.collidable || skip.has(h) || !h.object.visible) continue;
+      if (h.type === 'npc' || h.type === 'trigger' || h.type === 'light' || h.type === 'pickup' || h.type === 'spawn' || h.type === 'particles') continue;
+      // descarte rápido por caja
+      const bx = h.getBox();
+      if (bx.isEmpty() || !ray.ray.intersectsBox(bx)) continue;
+      objs.push(h.object);
+    }
+    if (!objs.length) return true;
+    const hits = ray.intersectObjects(objs, true);
+    // las mallas en lote no se dibujan solas (visible = false) pero siguen tapando la vista
+    return !hits.some((x) => x.object.isMesh && (x.object.visible || x.object.userData.egdBatched) && x.distance < ray.far);
+  }
+
+  // ---------- Botones táctiles añadidos por los micro-códigos ----------
+  addTouchButton(label, code, o = {}) {
+    if (!this.touchMode || !this.root) return null;
+    const box = this.root.querySelector('.egd-tbtns');
+    if (!box) return null;
+    this._touchExtra ??= new Map();
+    if (this._touchExtra.has(code)) return this._touchExtra.get(code);
+    const b = document.createElement('button');
+    b.className = 'egd-tb';
+    b.textContent = label;
+    b.title = o.title || code;
+    if (o.small !== false) { b.style.width = b.style.height = '54px'; b.style.fontSize = '18px'; }
+    box.prepend(b);
+    const up = () => { if (o.hold) this.keys.delete(code); b.classList.remove('on'); };
+    this._on(b, 'pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (!this.touchStarted) { this.touchStarted = true; this.hud.click.style.display = 'none'; }
+      b.classList.add('on');
+      this.keys.add(code);
+      // pulsación corta: se mantiene un instante para que los micro-códigos la lean
+      if (!o.hold) this.timers.push({ t: 0.15, fn: () => { this.keys.delete(code); b.classList.remove('on'); } });
+    });
+    this._on(b, 'pointerup', up);
+    this._on(b, 'pointercancel', up);
+    this._on(b, 'pointerleave', up);
+    this._touchExtra.set(code, b);
+    return b;
   }
 
   _buildWorld() {

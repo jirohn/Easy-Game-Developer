@@ -91,15 +91,64 @@ export function buildEntityObject(ent, project, { editor = false, getBuffer = nu
       break;
     }
     case 'light': {
+      // Luz real de three.js. kind: 'point' (bombilla, ilumina en todas direcciones) o
+      // 'spot' (foco: lámpara de techo, linterna…). Sin halos ni mallas brillantes falsas:
+      // lo que se ve iluminado lo ilumina la luz de verdad.
       obj = new THREE.Group();
-      const l = new THREE.PointLight(ent.color, ent.light?.intensity ?? 30, ent.light?.distance ?? 14, 2);
-      l.position.y = 0.5;
+      const L = ent.light || {};
+      const spot = L.kind === 'spot';
+      const decay = L.decay ?? 2;
+      const l = spot
+        ? new THREE.SpotLight(ent.color, L.intensity ?? 30, L.distance ?? 14, ((L.angle ?? 45) * Math.PI) / 180, L.penumbra ?? 0.5, decay)
+        : new THREE.PointLight(ent.color, L.intensity ?? 30, L.distance ?? 14, decay);
+      l.position.y = spot ? 0 : 0.5;
       obj.add(l);
+      if (spot) {
+        // dirección local del foco (por defecto hacia abajo); gira con el objeto
+        const d = Array.isArray(L.dir) ? L.dir : [0, -1, 0];
+        l.target.position.set(+d[0] || 0, +d[1] || 0, +d[2] || 0);
+        obj.add(l.target);
+      }
+      if (L.shadow) {
+        l.castShadow = true;
+        l.shadow.mapSize.set(L.shadowSize || 1024, L.shadowSize || 1024);
+        l.shadow.bias = -0.0008;
+        l.shadow.normalBias = 0.02;
+        l.shadow.camera.near = 0.1;
+      }
       obj.userData.light = l;
-      if (editor) {
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 8), new THREE.MeshBasicMaterial({ color: ent.color }));
-        bulb.position.y = 0.5;
+      obj.userData.baseIntensity = l.intensity;
+      // Bombilla física opcional: una esfera pequeña con emisión moderada (no un halo).
+      // Los micro-códigos la atenúan junto a la luz (userData.bulb).
+      if (L.bulb) {
+        const r = L.bulbSize ?? 0.045;
+        const bm = new THREE.MeshStandardMaterial({ color: ent.color, emissive: ent.color, emissiveIntensity: L.bulbGlow ?? 0.9, roughness: 0.4 });
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), bm);
+        bulb.position.copy(l.position);
+        if (spot) bulb.position.y += r;
+        bulb.castShadow = false;
+        bulb.userData.baseGlow = bm.emissiveIntensity;
         obj.add(bulb);
+        obj.userData.bulb = bulb;
+      }
+      if (editor) {
+        // ayuda del editor: alambre fino (no una esfera sólida que parezca un resplandor)
+        const helper = new THREE.Group();
+        const wm = new THREE.MeshBasicMaterial({ color: ent.color, wireframe: true, transparent: true, opacity: 0.55, depthWrite: false });
+        const ico = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 0), wm);
+        ico.position.copy(l.position);
+        helper.add(ico);
+        if (spot) {
+          const len = Math.min(1.6, (L.distance ?? 14) * 0.15);
+          const rad = Math.tan(((L.angle ?? 45) * Math.PI) / 180) * len;
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(rad, len, 16, 1, true), wm);
+          const d = new THREE.Vector3().copy(l.target.position).normalize();
+          cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), d.lengthSq() ? d : new THREE.Vector3(0, -1, 0));
+          cone.position.copy(d).multiplyScalar(len / 2).add(l.position);
+          helper.add(cone);
+        }
+        helper.userData.editorHelper = true;
+        obj.add(helper);
       }
       break;
     }

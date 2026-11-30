@@ -6,6 +6,12 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 💡 **Luces de verdad**: bombilla (en todas direcciones) o foco (lámpara de techo, linterna), con apertura, borde suave, sombras opcionales y bombilla visible.
+- 🎯 Los **marcadores de misión** se pegan al borde de la pantalla cuando el objetivo está detrás o fuera de vista.
+- 👁 Micro-códigos: `api.lineOfSight(a, b)` (¿se ven?), `api.camera`, `self.face(objetivo)` y botones táctiles extra en Android (`api.touch.add`).
+- ⚡ Dibujo por lotes (v0.1.28) compatible con todo lo anterior: los muros en lote siguen tapando la línea de visión.
+
+### Anteriores (v0.1.28)
 - ⚡ **Dibujo por lotes**: las casas, muros, árboles y objetos que se ven igual se dibujan juntos. En la Isla de San Borondón el juego pasa de 713 a 224 llamadas a la tarjeta gráfica por fotograma (−69 %), con la misma imagen. Rinde mucho mejor en ordenadores modestos y en Android.
   - Los objetos siguen siendo sólidos, se pueden romper, mover con micro-códigos y ocultar: el lote los sigue.
   - Se puede desactivar en 🖥 Gráficos → «Dibujo por lotes».

@@ -2117,6 +2117,14 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
     if (ent.type === 'light') {
       general.append(row('Intensidad', num(ent.light.intensity, (v) => { ent.light.intensity = v; commit('Luz'); }, { step: 1, min: 0 })));
       general.append(row('Alcance', num(ent.light.distance, (v) => { ent.light.distance = v; commit('Luz'); }, { step: 1, min: 0 })));
+      general.append(row('Tipo', select([['point', '💡 Bombilla (todas direcciones)'], ['spot', '🔦 Foco (lámpara de techo, linterna)']], ent.light.kind || 'point', (v) => { ent.light.kind = v; commit('Luz'); this.renderInspector(); })));
+      if (ent.light.kind === 'spot') {
+        general.append(row('Apertura (°)', num(ent.light.angle ?? 45, (v) => { ent.light.angle = Math.max(1, Math.min(89, v)); commit('Luz'); }, { step: 1, min: 1, max: 89 })));
+        general.append(row('Borde suave', num(ent.light.penumbra ?? 0.5, (v) => { ent.light.penumbra = Math.max(0, Math.min(1, v)); commit('Luz'); }, { step: 0.05, min: 0, max: 1 })));
+        general.append(hint('El foco apunta hacia abajo; gira la luz para orientarlo.'));
+      }
+      general.append(row('', check(!!ent.light.shadow, (v) => { ent.light.shadow = v; commit('Luz'); }, 'Proyecta sombras (cuesta rendimiento)')));
+      general.append(row('', check(!!ent.light.bulb, (v) => { ent.light.bulb = v; commit('Luz'); }, 'Bombilla visible')));
     }
     if (ent.type === 'vehicle') {
       const vh = (ent.vehicle ??= { kind: 'car' });

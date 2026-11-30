@@ -141,6 +141,8 @@ const CSS = `
 .egd-story.cine .egd-quests,.egd-story.cine .egd-noise{display:none}
 .egd-mk{position:absolute;transform:translate(-50%,-100%);text-align:center;font-size:12px;text-shadow:0 1px 3px #000;white-space:nowrap}
 .egd-mk i{display:block;width:14px;height:14px;margin:0 auto 2px;transform:rotate(45deg);border:2px solid currentColor;background:rgba(0,0,0,.35)}
+.egd-mk.edge{opacity:.85}.egd-mk.edge i{animation:egdMkPulse 1s ease-in-out infinite}
+@keyframes egdMkPulse{0%,100%{transform:rotate(45deg) scale(1)}50%{transform:rotate(45deg) scale(1.35)}}
 .egd-noise{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);width:120px;height:6px;background:rgba(0,0,0,.45);border-radius:4px;overflow:hidden;display:none}
 .egd-noise i{display:block;height:100%;width:0;background:#7ad37a;transition:width .15s,background .15s}
 .egd-noise span{position:absolute;left:0;right:0;top:-16px;text-align:center;font-size:11px;opacity:.75}
@@ -757,7 +759,13 @@ export class StorySystem {
       pos.y += m.height;
       const dist = g.p ? Math.round(pos.distanceTo(g.p.pos)) : 0;
       const p = pos.clone().project(cam);
-      if (hide || p.z > 1) { m.el.style.display = 'none'; continue; }
+      if (hide) { m.el.style.display = 'none'; continue; }
+      // detrás de la cámara o fuera de la pantalla: el marcador se pega al borde
+      // en la dirección del objetivo, para que siempre se sepa hacia dónde girar
+      if (p.z > 1) { p.x = -p.x; p.y = -p.y; }
+      const fuera = p.z > 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1;
+      if (fuera) { const k = Math.max(Math.abs(p.x), Math.abs(p.y), 1e-3); p.x /= k; p.y /= k; }
+      m.el.classList.toggle('edge', fuera);
       m.el.style.display = 'block';
       m.el.style.left = clamp(((p.x + 1) / 2) * W, 20, W - 20) + 'px';
       m.el.style.top = clamp(((1 - p.y) / 2) * H, 30, H - 10) + 'px';
