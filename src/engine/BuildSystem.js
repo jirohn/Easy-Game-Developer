@@ -185,7 +185,7 @@ function applyQuarters(root, ent) {
   root.userData.cells = cells.slice(0, 4).map(Boolean);
   root.updateMatrixWorld(true);
   const meshes = [];
-  root.traverse((o) => { if (o.isMesh && o.geometry?.attributes?.position) meshes.push(o); });
+  root.traverse((o) => { if (o.isMesh && !o.userData.paintDecal && o.geometry?.attributes?.position) meshes.push(o); });
   // caja de la pieza en su espacio local
   const box = new THREE.Box3(), tmp = new THREE.Box3();
   for (const m of meshes) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); tmp.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld); box.union(tmp); }
@@ -199,7 +199,7 @@ function applyQuarters(root, ent) {
     _qm.copy(m.matrixWorld);
     _qi.copy(_qm).invert();
     for (const r of rects) {
-      const g = m.geometry.clone();
+      const g = cloneGeo(m.geometry);
       const p = g.attributes.position;
       let lo = Infinity, hi = -Infinity, lo2 = Infinity, hi2 = -Infinity;
       for (let i = 0; i < p.count; i++) {
@@ -352,11 +352,13 @@ export function snapPiece(piece, x, y, z, rotDeg = 0) {
 // Aquí cada pared hace de cutter: el borde del suelo que pisa se recorta hasta la cara de la pared.
 // Vale para las piezas originales y para las de 🧩 Parts (se mira la forma real, no el nombre).
 // Se puede llamar las veces que haga falta: siempre parte de la malla original.
+// copia segura de una geometría (algunas, como las de la pintura/calcomanías, no saben clonarse solas)
+const cloneGeo = (g) => new THREE.BufferGeometry().copy(g);
 const _bx = new THREE.Box3(), _bw = new THREE.Box3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _v = new THREE.Vector3();
 
 function meshesOfPiece(obj) {
   const out = [];
-  obj.traverse((o) => { if (o.isMesh && o.visible !== false && !o.userData.noCollide && o.geometry?.attributes?.position) out.push(o); });
+  obj.traverse((o) => { if (o.isMesh && o.visible !== false && !o.userData.noCollide && !o.userData.paintDecal && o.geometry?.attributes?.position) out.push(o); });
   return out;
 }
 
@@ -422,7 +424,7 @@ function fitWallCorners(walls) {
     if (min === o0 && max === o1) return;
     if (max - min < 0.1) return;                          // se quedaría sin muro: mejor no tocar
     for (const m of w.meshes) {
-      const orig = m.geometry, g = orig.clone();
+      const orig = m.geometry, g = cloneGeo(orig);
       _m.multiplyMatrices(w.inv, m.matrixWorld);
       _mi.copy(_m).invert();
       const pa = g.attributes.position;
@@ -473,7 +475,7 @@ export function fitFloorsToWalls(objects) {
     }
     if (top === Infinity) continue;
     for (const m of p.meshes) {
-      const orig = m.geometry, g = orig.clone();
+      const orig = m.geometry, g = cloneGeo(orig);
       _mi.copy(m.matrixWorld).invert();
       const pa = g.attributes.position;
       for (let i = 0; i < pa.count; i++) {
@@ -516,6 +518,8 @@ export function fitFloorsToWalls(objects) {
     const trim = { ...lim }, ext = { ...lim };
     const cx = (lb.min.x + lb.max.x) / 2, cz = (lb.min.z + lb.max.z) / 2;
     const near = f.world.clone().expandByScalar(0.05);
+    // junto a otro suelo: se solapan 3 mm para que no se vean rendijas en la junta (cada baldosa es una pieza aparte)
+    for (const side of Object.keys(lim)) if (neighbor(f, side)) ext[side] = side[1] === '+' ? lim[side] + 0.003 : lim[side] - 0.003;
     const decide = (side, w, wb, len, ov) => {
       const ax = side[0], plus = side[1] === '+';
       // por encima sigue la construcción (o el muro casi no queda bajo el techo): el muro recorta el techo
@@ -524,8 +528,11 @@ export function fitFloorsToWalls(objects) {
         return;
       }
       // nada encima: el techo tapa el muro (hasta su cara de fuera, o hasta el centro si hay otro techo al lado)
-      if (!neighbor(f, side)) ext[side] = plus ? Math.max(ext[side], wb.max[ax]) : Math.min(ext[side], wb.min[ax]);
-      const top = f.world.min.y;
+      const nb = neighbor(f, side);
+      if (!nb) ext[side] = plus ? Math.max(ext[side], wb.max[ax]) : Math.min(ext[side], wb.min[ax]);
+      // muro interior (techo a los dos lados): su punta se queda 1 cm bajo la cara del suelo y tapa las juntas;
+      // muro de fuera: se corta bajo el techo, que lo cubre hasta su cara exterior
+      const top = nb ? f.world.max.y - 0.01 : f.world.min.y;
       caps.set(w, Math.min(caps.get(w) ?? Infinity, top));
     };
     for (const w of walls) {
@@ -565,7 +572,7 @@ export function fitFloorsToWalls(objects) {
     // recorte o alargue: los vértices del borde se llevan a la cara del muro
     for (const m of f.meshes) {
       const orig = m.geometry;
-      const g = orig.clone();
+      const g = cloneGeo(orig);
       _m.multiplyMatrices(f.inv, m.matrixWorld);
       _mi.copy(_m).invert();
       const p = g.attributes.position;
@@ -582,12 +589,23 @@ export function fitFloorsToWalls(objects) {
     }
     trimmed++;
   }
+  // puntas sueltas: un muro que sigue hacia arriba pero asoma unos centímetros bajo la esquina de otro techo
+  // (un recorte rectangular no puede quitar ese trocito): se baja 2 mm para que no parpadee con el suelo
+  for (const w of walls) {
+    if (caps.has(w)) continue;
+    for (const f of floors) {
+      if (Math.abs(w.world.max.y - f.world.max.y) > 0.01) continue;
+      const ox = Math.min(w.world.max.x, f.world.max.x) - Math.max(w.world.min.x, f.world.min.x);
+      const oz = Math.min(w.world.max.z, f.world.max.z) - Math.max(w.world.min.z, f.world.min.z);
+      if (ox > 0.001 && oz > 0.001 && Math.min(ox, oz) <= 0.2 && Math.max(ox, oz) <= 0.4) { caps.set(w, f.world.max.y - 0.002); break; }
+    }
+  }
   // muros tapados por un techo sin nada encima: se cortan por arriba hasta la cara de abajo del techo
   for (const [w, top] of caps) {
     if (!(top < w.world.max.y - 0.001) || top - w.world.min.y < 0.2) continue;
     for (const m of w.meshes) {
       let g = m.geometry;
-      if (!m.userData.egdFitOrig) { const orig = g; g = orig.clone(); m.userData.egdFitOrig = orig; orig.dispose(); m.geometry = g; }
+      if (!m.userData.egdFitOrig) { const orig = g; g = cloneGeo(orig); m.userData.egdFitOrig = orig; orig.dispose(); m.geometry = g; }
       _mi.copy(m.matrixWorld).invert();
       const p = g.attributes.position;
       for (let i = 0; i < p.count; i++) {

@@ -203,7 +203,7 @@ const GDEG = 'egdg';
 const IS_CURRENT = /\.egdg$/i;
 const PROJ_FILE = /\.egdg$|\.gdeg$|\.egd\.json$/i;
 const BACKUP_FILE = /\.egdg$|\.gdeg$/i;
-const baseOf = (f) => f.replace(/\.egdg$|\.gdeg$|\.egd\.json$|\.json$/i, '');
+const baseOf = (f) => f.replace(/(\.egdg|\.gdeg|\.egd\.json|\.json)+$/i, '');   // también «x.egdg.gdeg» (guardados con versiones anteriores)
 const rankOf = (f) => (IS_CURRENT.test(f) ? 3 : /\.gdeg$/i.test(f) ? 2 : 1);
 const thumbOf = (f) => baseOf(f) + '.thumb.jpg';
 const insideProj = (f) => path.resolve(f).startsWith(path.resolve(PROJ_DIR) + path.sep);

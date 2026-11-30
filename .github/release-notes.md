@@ -6,6 +6,14 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🧱 **Arreglo: los muros ya no asoman entre las baldosas del suelo o del techo**:
+  - En edificios con pintura (calcomanías) en los muros, el recorte de suelos y muros fallaba entero y no se aplicaba nada. Ahora la pintura no lo impide.
+  - Los muros interiores bajo un techo sin nada encima se cortan por debajo de la cara del suelo.
+  - Las baldosas vecinas se solapan 3 mm para que no se vean rendijas.
+  - Las puntas de muro que asomaban en algunas esquinas ya no parpadean.
+- 🗂 Arreglo: los proyectos guardados con doble extensión (p. ej. `la-comuna.egdg.gdeg`, de versiones anteriores) vuelven a guardarse como `la-comuna.egdg`.
+
+### Anteriores (v0.1.34)
 - 🏠 **Techos sin nada encima tapan los muros**:
   - Si sobre el borde de un techo no se construye nada, el techo llega hasta la cara de fuera del muro de abajo y el muro se corta por debajo del techo.
   - Si por ese lado sigue subiendo un muro, el muro recorta el techo como antes.
