@@ -11,6 +11,8 @@ import { unzipSync } from 'three/addons/libs/fflate.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Emitter, uid, DEG } from './utils.js';
 import { visibleBox } from './MeshCollider.js';
+import { setupCompressedGLTF, limitTextures } from './ModelCompression.js';
+import { getGraphics } from './Graphics.js';
 
 // Animaciones que usa el juego (el resto se puede reproducir desde micro-códigos con self.play)
 // Huecos de animación del juego, por grupos. Los marcados con dir tienen lado (derecha/izquierda):
@@ -216,7 +218,21 @@ const FBX_TEX_MANAGER = new THREE.LoadingManager();
 FBX_TEX_MANAGER.setURLModifier((url) =>
   /^\/?[A-Za-z]:[\\/]/.test(url) || /^file:\/\/\/?[A-Za-z]:[\\/]/i.test(url) ? BLANK_PIXEL : url);
 
+// Tamaño máximo de las texturas según 🖥 Gráficos (menos memoria gráfica; en móvil es clave)
+async function capTextures(res) {
+  try {
+    const v = getGraphics().texMax;
+    const max = v === undefined ? 2048 : +v || 0;   // 0 = sin límite
+    if (max) await limitTextures(res.scene, max);
+  } catch (e) { console.warn('Texturas:', e); }
+  return res;
+}
+
 async function parseBuffer(buffer, ext, getBuffer, assets, assetId) {
+  return capTextures(await parseBufferRaw(buffer, ext, getBuffer, assets, assetId));
+}
+
+async function parseBufferRaw(buffer, ext, getBuffer, assets, assetId) {
   let manager, data = buffer, text = () => new TextDecoder().decode(new Uint8Array(buffer)), cleanup = () => {};
   if (ext === 'zip') {
     const z = openZip(buffer);
@@ -264,7 +280,7 @@ async function parseBuffer(buffer, ext, getBuffer, assets, assetId) {
       const obj = loader.parse(src);
       return { scene: obj, clips: [], ext };
     }
-    const gltf = await new GLTFLoader(manager).parseAsync(ext === 'gltf' ? text() : data, '');
+    const gltf = await setupCompressedGLTF(new GLTFLoader(manager), data).parseAsync(ext === 'gltf' ? text() : data, '');
     sanitizeBinding(gltf.scene, gltf.animations || []);
     return { scene: gltf.scene, clips: gltf.animations || [], ext };
   } finally {

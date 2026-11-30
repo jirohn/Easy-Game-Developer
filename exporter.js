@@ -33,6 +33,12 @@ const THREE_FILES_BASE = {
   'examples/jsm/shaders/PoissonDenoiseShader.js': 'addons/shaders/PoissonDenoiseShader.js',
   'examples/jsm/shaders/FXAAShader.js': 'addons/shaders/FXAAShader.js',
   'examples/jsm/math/SimplexNoise.js': 'addons/math/SimplexNoise.js',
+  // decodificadores de modelos comprimidos (se cargan aparte, no por import)
+  'examples/jsm/libs/draco/gltf/draco_decoder.js': 'addons/libs/draco/gltf/draco_decoder.js',
+  'examples/jsm/libs/draco/gltf/draco_decoder.wasm': 'addons/libs/draco/gltf/draco_decoder.wasm',
+  'examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js': 'addons/libs/draco/gltf/draco_wasm_wrapper.js',
+  'examples/jsm/libs/basis/basis_transcoder.js': 'addons/libs/basis/basis_transcoder.js',
+  'examples/jsm/libs/basis/basis_transcoder.wasm': 'addons/libs/basis/basis_transcoder.wasm',
 };
 
 // Además de la lista fija, se copian todos los «three/addons/...» que usa el motor y lo que esos archivos importan

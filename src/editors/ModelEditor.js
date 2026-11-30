@@ -624,6 +624,38 @@ export class ModelEditor {
     }
   }
 
+  // ⚡ Optimizar: archivo más pequeño (texturas WebP y más pequeñas, geometría comprimida, animaciones sin claves repetidas)
+  optimizeSection(m, meta) {
+    if ((m.ext || '').toLowerCase() !== 'glb') {
+      return section('⚡ Optimizar', hint('Solo para modelos GLB. Los FBX/OBJ se comprimen igual al compilar el juego si antes pasan a GLB (por ejemplo al generar huesos).'));
+    }
+    this._optMax ??= 2048;
+    return section('⚡ Optimizar',
+      help('**Optimizar el modelo**\nHace el archivo mucho más pequeño sin que se note de cerca:\n- Las texturas pasan a WebP y las muy grandes se reducen al tamaño elegido.\n- La geometría se comprime sin perder nada.\n- Se quitan datos repetidos y claves de animación que no cambian nada.\n\n**Consejo**\nAl compilar el juego los modelos GLB se optimizan solos; esto sirve para que tu proyecto también ocupe menos y cargue antes.'),
+      row('Texturas como máximo', select({ 1024: '1024 px', 2048: '2048 px (recomendado)', 4096: '4096 px', 0: 'No reducir (solo WebP)' }, String(this._optMax), (v) => { this._optMax = +v; })),
+      hint(meta ? `Ahora ocupa ${fmtSize(meta.size)}.` : ''),
+      el('div', { class: 'btn-row' }, button('⚡ Optimizar modelo', () => this.optimizeModel(m), 'primary', 'Comprime texturas y geometría. Se puede deshacer con Ctrl+Z mientras no cierres el proyecto')));
+  }
+
+  async optimizeModel(m) {
+    await withLoading('Optimizando ' + m.name, async (L) => {
+      const old = m.assetId;
+      const buf = await this.app.getBuffer(old);
+      const { optimizeGLB } = await import('../engine/ModelOptimizer.js');
+      let r;
+      try { r = await optimizeGLB(buf, { maxTex: this._optMax, onStep: (t, p) => L.step(t, p * 0.85) }); } catch (e) { this.app.toast('No se pudo optimizar: ' + e.message); return; }
+      if (r.after >= r.before * 0.97) { this.app.toast('Este modelo ya estaba optimizado'); return; }
+      await this.replaceModelBuffer(m, r.buffer, L);
+      // el archivo anterior deja de guardarse si ya nada lo usa (sigue en memoria por si se deshace con Ctrl+Z)
+      const { assets, ...rest } = this.project;
+      if (!JSON.stringify(rest).includes(old)) delete this.project.assets[old];
+      this.app.commit('Optimizar modelo');
+      this.app.toast(`Modelo optimizado: ${fmtSize(r.before)} → ${fmtSize(r.after)}${r.resized ? ` · ${r.resized} texturas reducidas` : ''}`);
+      this.app.log(`Optimizado «${m.name}»: ${fmtSize(r.before)} → ${fmtSize(r.after)} (${r.textures} texturas a WebP)`);
+      this.renderRight?.();
+    });
+  }
+
   // Cambia el archivo de un modelo por otro (p. ej. al rehacer sus huesos) sin perder sus ajustes ni animaciones.
   async replaceModelBuffer(m, buffer, L = null) {
     const old = m.assetId;
@@ -910,7 +942,8 @@ export class ModelEditor {
           button('📍 Colocar en la escena', () => this.placeInScene()),
           button('💾 Guardar modelo', () => this.saveModel(m), 'primary', 'Guarda atributos, zonas dinámicas y texturas de este modelo'),
           button('📦 Exportar .egdo', () => this.exportEgdoFile(m), '', 'Objeto EGD: el modelo con sus telas, animaciones y ajustes en un solo archivo para llevarlo a otro proyecto'),
-          button('Borrar', () => this.deleteModel(), 'danger'))));
+          button('Borrar', () => this.deleteModel(), 'danger'))),
+        this.optimizeSection(m, meta));
     } else if (tab === 'scale') {
       R.append(this.scaleSection(m, data));
     } else if (tab === 'materials') {

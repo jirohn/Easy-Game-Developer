@@ -325,6 +325,41 @@ class App {
       : null;
   }
 
+  // Archivos para un juego compilado: los modelos GLB van optimizados (texturas WebP ≤ 2048 px y geometría
+  // comprimida): el juego ocupa mucho menos y carga antes. Se recuerda el resultado para la siguiente vez.
+  async gameAssets(L = null) {
+    const list = await this.collectAssets();
+    const out = {};
+    const glbs = list.filter((a) => (this.project.assets?.[a.id]?.ext || '').toLowerCase() === 'glb');
+    let i = 0, before = 0, after = 0;
+    this._optCache ??= new Map();
+    for (const a of list) {
+      let data = a.data;
+      if (glbs.includes(a)) {
+        i++;
+        try {
+          let opt = this._optCache.get(a.id);
+          if (!opt) {
+            const { glbExtensions } = await import('./engine/ModelCompression.js');
+            const used = glbExtensions(a.data);
+            if (!used.includes('EXT_meshopt_compression') && !used.includes('KHR_draco_mesh_compression')) {
+              await L?.step(`Comprimiendo modelos (${i}/${glbs.length})…`, 0.2 + (0.3 * i) / glbs.length);
+              const { optimizeGLB } = await import('./engine/ModelOptimizer.js');
+              const r = await optimizeGLB(a.data.buffer.slice(a.data.byteOffset, a.data.byteOffset + a.data.byteLength), { maxTex: 2048 });
+              opt = r.after < r.before ? new Uint8Array(r.buffer) : a.data;
+            } else opt = a.data;
+            this._optCache.set(a.id, opt);
+          }
+          before += a.data.byteLength; after += opt.byteLength;
+          data = opt;
+        } catch (e) { this.log('No se pudo comprimir el modelo ' + (this.project.assets?.[a.id]?.name || a.id) + ': ' + e.message, 'warn'); }
+      }
+      out[a.id] = toBase64(data);
+    }
+    if (before > after) this.log(`Modelos comprimidos para el juego: ${(before / 1e6).toFixed(1)} MB → ${(after / 1e6).toFixed(1)} MB`);
+    return out;
+  }
+
   async collectAssets() {
     const out = [];
     for (const [id, meta] of Object.entries(this.project.assets || {})) {
@@ -537,8 +572,7 @@ class App {
     await withLoading('Exportando juego', async (L) => {
       this.editors.scripts.flush();
       await L.step('Recogiendo los archivos del proyecto…', 0.2);
-      const assets = {};
-      for (const a of await this.collectAssets()) assets[a.id] = toBase64(a.data);
+      const assets = await this.gameAssets(L);
       await L.step('Creando el icono y la pantalla de arranque…', 0.5);
       const branding = await this.branding();
       await L.step('Generando el juego…', 0.7);
@@ -745,8 +779,7 @@ class App {
     });
     $('#btn-github').onclick = () => openGitHubDialog(this, async () => {
       this.editors.scripts.flush();
-      const assets = {};
-      for (const a of await this.collectAssets()) assets[a.id] = toBase64(a.data);
+      const assets = await this.gameAssets();
       return { json: JSON.stringify(this.project), name: this.project.name, assets, branding: await this.branding() };
     });
     $('#btn-redo').onclick = () => this.redo();

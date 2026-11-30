@@ -6,6 +6,14 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 📦 **Modelos comprimidos**: ahora se abren los GLB comprimidos con Draco, meshopt y KTX2 (muy comunes en Sketchfab y Blender). Antes no cargaban.
+- 🖼 **Tamaño máximo de texturas** (🖥 Gráficos, según la calidad: 512 · 1024 · 2048 · 4096 px). En la prueba, un personaje con texturas de 4096 px pasó de **1037 MB a 434 MB** de memoria gráfica con 2048 px. En móvil es la diferencia entre ir o cerrarse.
+- ⚡ **Optimizar modelo** (🧍 Modelos → Modelo, solo GLB): texturas a WebP (y más pequeñas si quieres), geometría comprimida sin pérdida y animaciones sin claves repetidas.
+  - En las pruebas, un personaje de 62,6 MB pasó a 13,1 MB y otro de 1,7 MB a 154 KB, con las mismas mallas, huesos y animaciones. Las capturas comparadas salen prácticamente iguales.
+  - Se puede deshacer con Ctrl+Z.
+- 🎮 **Al compilar un juego, los modelos GLB se optimizan solos**: el juego ocupa menos y carga antes.
+
+### Anteriores (v0.1.31)
 - 🧱 **Suelos y paredes ya no se montan**: en los pisos de arriba el borde del suelo y la parte alta de la pared de abajo ocupaban el mismo sitio y parpadeaban. Ahora cada pared recorta el borde del suelo que pisa, como un cutter. Y donde el suelo descansa sobre pilares, el suelo corta la punta del pilar. Se recalcula solo al mover, añadir o borrar piezas, y vale también para las piezas de 🧩 Parts.
 - 🗂 **Nueva extensión .egdg y se abre con EGD**: los juegos se guardan ahora como **.egdg** (los .gdeg y .json anteriores se siguen abriendo y al guardar pasan a .egdg). Con doble clic se abre el proyecto directamente. Si EGD ya está abierto, se abre en esa ventana. Tienen su propio icono (el de EGD dentro de un recuadro). Necesita la versión con instalador.
 - 🎬 **Presentación en todos los juegos compilados**: «Hecho con Easy Game Developer» y el logo de Nerds in Room al arrancar (unos 3 s; un toque o una tecla la salta). Después sale la pantalla de carga del propio juego.
