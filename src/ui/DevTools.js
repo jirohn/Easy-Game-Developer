@@ -54,6 +54,7 @@ function commandList(app) {
   add('Herramientas', '🩺', 'Problemas del proyecto', () => openProblems(app), 'Ctrl+Shift+P');
   add('Herramientas', '🧾', 'Consola', click('btn-console'));
   add('Ayuda', '⌨', 'Atajos de teclado', () => openShortcuts(), 'F1');
+  add('Ayuda', '⬇', 'Buscar actualizaciones', () => { app.updates?.check(); app.updates?.open(); });
   // contenido del proyecto
   const P = app.project || {};
   for (const m of P.models || []) add('Modelo', '📦', m.name, async () => { await app.switchTab('models'); const ed = app.editors.models; ed.selectedId = m.id; ed.refresh?.(); });

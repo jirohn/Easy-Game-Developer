@@ -58,9 +58,12 @@ jobs:
       - uses: actions/upload-artifact@v5
         with:
           name: windows
+          # latest.yml y .blockmap: los usa el actualizador automático de la app instalada
           path: |
             dist/*-Instalador.exe
+            dist/*-Instalador.exe.blockmap
             dist/*-Portable.exe
+            dist/latest.yml
 
   android:
     name: Android (.apk)

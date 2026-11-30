@@ -26,6 +26,7 @@ import { ensureProjectParts, syncBuildCatalog } from './engine/PartSystem.js';
 import { openAISettings } from './ui/AIDialog.js';
 import { openGitHubDialog } from './ui/GitHubDialog.js';
 import { projectWindow, askUnsaved } from './ui/ProjectWindow.js';
+import { UpdateUI } from './ui/UpdateUI.js';
 import { openCommandPalette, toggleStats, statsWanted, openProblems, checkProject, openShortcuts } from './ui/DevTools.js';
 
 const $ = (s) => document.querySelector(s);
@@ -104,6 +105,8 @@ class App {
     this.bindUI();
     this.updateTitle();
     if (statsWanted()) toggleStats(this);
+    // aviso de versión nueva y botón ⬇ de actualizar
+    this.updates = new UpdateUI(this);
     this.switchTab('scene');
     this.log('Easy Game Developer listo. Proyecto: ' + this.project.name);
     // Modelos 3D: se cargan en segundo plano y el editor activo se refresca al terminar

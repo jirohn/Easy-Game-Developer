@@ -6,6 +6,9 @@ const fs = require('fs');
 
 const APP_VERSION = require('./package.json').version;
 let win = null;
+// al instalar una actualización la app se cierra sin volver a preguntar (la interfaz ya preguntó)
+let updating = false;
+app.on('before-quit', () => { if (updating) app.removeAllListeners('window-all-closed'); });
 let splashWin = null;
 let launcherChoice = null;
 let launcherDoneResolve = null;
@@ -64,7 +67,7 @@ function createWindow() {
   win.on('unresponsive', () => { hung = true; });
   win.on('responsive', () => { hung = false; });
   win.on('close', (e) => {
-    if (allowClose || hung || win.webContents.isCrashed()) return;
+    if (allowClose || updating || hung || win.webContents.isCrashed()) return;
     e.preventDefault();
     if (asking) return;
     asking = true;
@@ -148,6 +151,9 @@ app.whenReady().then(async () => {
   if (splash && !splash.isDestroyed()) splash.close();
   if (!main.isDestroyed()) { main.show(); main.focus(); }
 });
+// ---------- Actualizaciones ----------
+const updater = require('./updater').setup(() => win);
+ipcMain.handle('update:prepare', async () => { updating = true; return true; });
 app.on('window-all-closed', () => app.quit());
 
 const safeName = (s) => String(s || 'juego').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-_ ]/g, '').trim().replace(/\s+/g, '-') || 'juego';

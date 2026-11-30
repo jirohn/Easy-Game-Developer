@@ -289,3 +289,8 @@ Un modelo con **todo lo suyo** en un solo archivo: tipo, altura, escala, orienta
 - **IA**: secciones para Claude, OpenAI, **Gemini**, **OpenCode Zen** y **Más proveedores** (catálogo models.dev, el mismo que usa OpenCode: OpenRouter, Groq, Mistral, xAI…) y Local. El protocolo de todos está en `src/engine/AIProtocol.js` y lo comparten la app de escritorio (`ai.js`) y la web/Android (`AIService.js`). OpenCode Zen elige el formato según el modelo: Claude → Messages, GPT/Grok → Responses, Gemini → Google, el resto → Chat Completions. El catálogo se guarda 24 h en `userData/ia/`.
 - **Ctrl+K** paleta de comandos · **Ctrl+Shift+P** problemas del proyecto · **F3** monitor de rendimiento · **F1** atajos.
 - **Copias de seguridad**: al guardar, la versión anterior va a `.copias/<proyecto>/` junto al proyecto (se guardan las 15 últimas).
+
+## Actualizaciones automáticas (v0.1.25)
+
+- `updater.js` (proceso principal): consulta `releases/latest` de GitHub al abrir y cada 4 h. Instalador → `electron-updater` (usa `latest.yml` y el `.blockmap` que sube el workflow; instala en silencio y reinicia). Portable → descarga el `-Portable.exe` nuevo junto al actual y lo abre. Desde el código (INICIAR.bat) → abre la página de la versión.
+- `src/ui/UpdateUI.js`: aviso de versión nueva, botón ⬇ azul arriba a la derecha y ventana con notas, progreso y «Reiniciar y actualizar». En Android/web consulta GitHub directamente.

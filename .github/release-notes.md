@@ -6,6 +6,14 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- ⬇ **Actualizaciones automáticas**: la app comprueba al abrirse (y cada 4 horas) si hay una versión nueva en GitHub y te avisa. El botón **⬇ azul** de arriba a la derecha te pregunta si quieres actualizar: se descarga, se comprueba y se instala sola, y la app se vuelve a abrir actualizada. Antes de reiniciar te pregunta por los cambios sin guardar.
+  - **Instalador**: se instala en silencio. Si eliges «Más tarde», se instala al cerrar la app.
+  - **Portable**: se descarga el .exe nuevo junto al actual y se abre en su lugar.
+  - **Android**: te ofrece descargar el .apk nuevo.
+- Paleta de comandos (Ctrl+K) → «Buscar actualizaciones».
+- ⚠ Esta es la primera versión con actualizador: hay que instalarla a mano una vez; las siguientes ya llegarán solas.
+
+### Anteriores (v0.1.24)
 - 🤖 **IA con todos los modelos de OpenCode**: nueva sección **OpenCode Zen** (una sola clave para Claude, GPT, Gemini, Grok, Qwen, Kimi, GLM, DeepSeek, MiniMax…; la lista se descarga aunque aún no tengas clave) y **Más proveedores**: todos los del catálogo que usa OpenCode (OpenRouter, Groq, Mistral, xAI, DeepSeek, Together, Fireworks, Cerebras…).
 - 🔷 **Sección propia de Gemini** y de cada proveedor: clave, buscador de modelos con contexto y precio, **Probar conexión** y «Usar este proveedor». Ves de un vistazo cuáles tienes configurados.
 - ⏱️ La IA enseña **lo que lleva escrito** y se puede **cancelar** (también el Agente al pulsar Parar).

@@ -15,6 +15,16 @@ contextBridge.exposeInMainWorld('egd', {
     read: (file) => ipcRenderer.invoke('backups:read', file),
     folder: (file) => ipcRenderer.invoke('backups:folder', file),
   },
+  // actualizaciones (GitHub Releases)
+  update: {
+    check: () => ipcRenderer.invoke('update:check'),
+    state: () => ipcRenderer.invoke('update:state'),
+    download: () => ipcRenderer.invoke('update:download'),
+    prepare: () => ipcRenderer.invoke('update:prepare'),
+    install: () => ipcRenderer.invoke('update:install'),
+    open: () => ipcRenderer.invoke('update:open'),
+    onStatus: (cb) => { const fn = (_e, d) => cb(d); ipcRenderer.on('update:status', fn); return () => ipcRenderer.removeListener('update:status', fn); },
+  },
   // cerrar la app: la interfaz pregunta si hay cambios sin guardar
   app: {
     onCloseRequest: (cb) => { const fn = () => cb(); ipcRenderer.on('app:close-request', fn); return () => ipcRenderer.removeListener('app:close-request', fn); },
