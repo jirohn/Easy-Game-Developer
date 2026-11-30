@@ -26,7 +26,7 @@ export const ARTICLES = [
     intro: 'Así te mueves en cualquier vista 3D del editor:',
     steps: ['<b>Arrastrar</b> con el botón izquierdo: girar alrededor.', '<b>Rueda</b> del ratón: acercar y alejar.', '<b>Botón derecho</b> (o Mayús + arrastrar): desplazar.', '<b>F</b>: enfocar lo que tienes seleccionado.', 'En móvil: un dedo gira, dos dedos acercan y desplazan.'] },
   { id: 'save', group: 'Empezar', icon: '💾', title: 'Guardar, abrir y copias de seguridad',
-    intro: 'Tus juegos se guardan como archivos <b>.gdeg</b>. Al lado se guarda una carpeta con sus modelos y mapas.',
+    intro: 'Tus juegos se guardan como archivos <b>.egdg</b>. Al lado se guarda una carpeta con sus modelos y mapas.',
     steps: ['<b>Ctrl+S</b> guarda; <b>Ctrl+Shift+S</b> guarda con otro nombre.', '<b>📂 Abrir</b> enseña tus proyectos recientes con su miniatura.', 'Cada vez que guardas se hace una <b>copia de seguridad</b> de la versión anterior (las 15 últimas). Ctrl+K → «Copias de seguridad» para volver atrás.', 'Si cierras sin guardar, la app te avisa.'] },
 
   // --- Editores
@@ -69,7 +69,7 @@ export const ARTICLES = [
   { id: 'glossary', group: 'Conceptos', icon: '📖', title: 'Palabras que verás',
     intro: 'Un pequeño diccionario del editor:',
     steps: [
-      '<b>Proyecto (.gdeg)</b>: tu juego entero.',
+      '<b>Proyecto (.egdg)</b>: tu juego entero.',
       '<b>Escena</b>: todo lo colocado en el mundo.',
       '<b>Objeto / entidad</b>: cada cosa que hay en la escena.',
       '<b>Micro-código</b>: un comportamiento pequeño que le das a un objeto.',
@@ -172,7 +172,7 @@ const STEPS = [
   { id: 'character', icon: '🧍', text: 'Mira tu personaje en Personajes', tab: 'characters', hint: 'Ahí cambias su aspecto y sus animaciones.' },
   { id: 'script', icon: '⚡', text: 'Dale un micro-código a un objeto', tab: 'scripts', hint: 'Elige una plantilla y asígnala desde el Inspector de la Escena.' },
   { id: 'ai', icon: '🤖', text: 'Configura la IA (opcional)', hint: 'Botón ⚙ Configurar IA: elige proveedor y pega tu clave.', action: () => document.getElementById('btn-ai')?.click() },
-  { id: 'save', icon: '💾', text: 'Guarda tu proyecto (Ctrl+S)', hint: 'Se guarda como .gdeg y aparece en Abrir con su miniatura.' },
+  { id: 'save', icon: '💾', text: 'Guarda tu proyecto (Ctrl+S)', hint: 'Se guarda como .egdg y aparece en Abrir con su miniatura.' },
 ];
 
 const fingerprint = (app) => {

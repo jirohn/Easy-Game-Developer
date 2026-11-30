@@ -279,3 +279,128 @@ export function snapPiece(piece, x, y, z, rotDeg = 0) {
   if (['wall', 'wallDoor', 'wallWindow', 'halfWall', 'gable'].includes(piece)) return alongX ? [edge(x), yy, cellC(z)] : [cellC(x), yy, edge(z)];
   return [cellC(x), yy, cellC(z)];
 }
+
+// ---------- Suelos recortados por las paredes ----------
+// Los suelos (4×4 m) llegan hasta el centro de la pared, que mide 25 cm de grosor. En los pisos de arriba
+// la parte alta de la pared de abajo y el borde del suelo ocupaban el mismo sitio (parpadeo, «montados»).
+// Aquí cada pared hace de cutter: el borde del suelo que pisa se recorta hasta la cara de la pared.
+// Vale para las piezas originales y para las de 🧩 Parts (se mira la forma real, no el nombre).
+// Se puede llamar las veces que haga falta: siempre parte de la malla original.
+const _bx = new THREE.Box3(), _bw = new THREE.Box3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _v = new THREE.Vector3();
+
+function meshesOfPiece(obj) {
+  const out = [];
+  obj.traverse((o) => { if (o.isMesh && o.visible !== false && !o.userData.noCollide && o.geometry?.attributes?.position) out.push(o); });
+  return out;
+}
+
+// Caja de las mallas de `obj` en el espacio local de `ref` (inv = inversa de ref.matrixWorld)
+function localBox(meshes, inv, target) {
+  target.makeEmpty();
+  for (const m of meshes) {
+    const g = m.userData.egdFitOrig || m.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    _m.multiplyMatrices(inv, m.matrixWorld);
+    _bw.copy(g.boundingBox).applyMatrix4(_m);
+    target.union(_bw);
+  }
+  return target;
+}
+
+export function fitFloorsToWalls(objects) {
+  const floors = [], walls = [], posts = [];
+  for (const obj of objects) {
+    if (!obj?.userData?.buildPiece || obj.userData.noFloorFit) continue;
+    obj.updateMatrixWorld(true);
+    const meshes = meshesOfPiece(obj);
+    if (!meshes.length) continue;
+    // primero se deja todo como era (por si se movió algo desde la última vez)
+    for (const m of meshes) if (m.userData.egdFitOrig) { m.geometry.dispose(); m.geometry = m.userData.egdFitOrig; delete m.userData.egdFitOrig; }
+    if (obj.visible === false) continue;   // lo invisible no recorta ni se recorta
+    const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
+    const lb = localBox(meshes, inv, new THREE.Box3());
+    if (lb.isEmpty()) continue;
+    const s = lb.getSize(new THREE.Vector3());
+    const world = localBox(meshes, new THREE.Matrix4(), new THREE.Box3());
+    if (s.y <= 0.6 && s.x >= 1.5 && s.z >= 1.5) floors.push({ obj, meshes, inv, lb, world });
+    else if (s.y >= 0.8 && Math.min(s.x, s.z) <= 0.8 && Math.max(s.x, s.z) >= 1.5) walls.push({ obj, meshes, world });
+    else if (s.y >= 0.8 && Math.max(s.x, s.z) <= 0.8) posts.push({ obj, meshes, world });   // pilares
+  }
+  // Pilares: es el suelo el que corta la punta (un suelo con muescas en las esquinas no merece la pena)
+  for (const p of posts) {
+    let top = Infinity;
+    for (const f of floors) {
+      const fw = f.world;
+      if (p.world.max.x <= fw.min.x || p.world.min.x >= fw.max.x || p.world.max.z <= fw.min.z || p.world.min.z >= fw.max.z) continue;
+      // el pilar entra en el grosor del suelo desde abajo (sin atravesarlo)
+      if (p.world.max.y > fw.min.y + 0.02 && p.world.max.y <= fw.max.y + 0.02 && p.world.min.y < fw.min.y - 0.02) top = Math.min(top, fw.min.y);
+    }
+    if (top === Infinity) continue;
+    for (const m of p.meshes) {
+      const orig = m.geometry, g = orig.clone();
+      _mi.copy(m.matrixWorld).invert();
+      const pa = g.attributes.position;
+      for (let i = 0; i < pa.count; i++) {
+        _v.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld);
+        if (_v.y > top) { _v.y = top; _v.applyMatrix4(_mi); pa.setXYZ(i, _v.x, _v.y, _v.z); }
+      }
+      pa.needsUpdate = true;
+      g.computeBoundingBox(); g.computeBoundingSphere();
+      m.userData.egdFitOrig = orig;
+      orig.dispose();
+      m.geometry = g;
+    }
+  }
+  let trimmed = 0;
+  const E = 0.02;
+  for (const f of floors) {
+    const lb = f.lb;
+    let x0 = lb.min.x, x1 = lb.max.x, z0 = lb.min.z, z1 = lb.max.z;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const near = f.world.clone().expandByScalar(0.05);
+    for (const w of walls) {
+      if (w.obj === f.obj || !near.intersectsBox(w.world)) continue;
+      const wb = localBox(w.meshes, f.inv, _bx);
+      // ¿ocupan la misma altura? (pared de abajo que llega al suelo, o que lo atraviesa)
+      const overlapY = wb.min.y < lb.max.y - E && wb.max.y > lb.min.y + E;
+      if (!overlapY) continue;
+      const wx = wb.max.x - wb.min.x, wz = wb.max.z - wb.min.z;
+      const ovZ = Math.min(wb.max.z, lb.max.z) - Math.max(wb.min.z, lb.min.z);
+      const ovX = Math.min(wb.max.x, lb.max.x) - Math.max(wb.min.x, lb.min.x);
+      // pared a lo largo de Z (fina en X), en el borde derecho o izquierdo
+      if (wx <= 0.8 && ovZ >= 0.5) {
+        const wc = (wb.min.x + wb.max.x) / 2;
+        if (wc > cx && wb.max.x > lb.max.x - E && wb.min.x < lb.max.x - E) x1 = Math.min(x1, wb.min.x);
+        else if (wc < cx && wb.min.x < lb.min.x + E && wb.max.x > lb.min.x + E) x0 = Math.max(x0, wb.max.x);
+      }
+      // pared a lo largo de X (fina en Z), en el borde de delante o detrás
+      if (wz <= 0.8 && ovX >= 0.5) {
+        const wc = (wb.min.z + wb.max.z) / 2;
+        if (wc > cz && wb.max.z > lb.max.z - E && wb.min.z < lb.max.z - E) z1 = Math.min(z1, wb.min.z);
+        else if (wc < cz && wb.min.z < lb.min.z + E && wb.max.z > lb.min.z + E) z0 = Math.max(z0, wb.max.z);
+      }
+    }
+    if (x0 === lb.min.x && x1 === lb.max.x && z0 === lb.min.z && z1 === lb.max.z) continue;
+    if (x1 - x0 < 0.5 || z1 - z0 < 0.5) continue;   // algo raro: mejor no tocar
+    // recorte: los vértices que quedan fuera se llevan a la cara de la pared
+    for (const m of f.meshes) {
+      const orig = m.geometry;
+      const g = orig.clone();
+      _m.multiplyMatrices(f.inv, m.matrixWorld);
+      _mi.copy(_m).invert();
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        _v.fromBufferAttribute(p, i).applyMatrix4(_m);
+        const nx = Math.min(x1, Math.max(x0, _v.x)), nz = Math.min(z1, Math.max(z0, _v.z));
+        if (nx !== _v.x || nz !== _v.z) { _v.x = nx; _v.z = nz; _v.applyMatrix4(_mi); p.setXYZ(i, _v.x, _v.y, _v.z); }
+      }
+      p.needsUpdate = true;
+      g.computeBoundingBox(); g.computeBoundingSphere();
+      m.userData.egdFitOrig = orig;
+      orig.dispose();          // libera la copia de la tarjeta gráfica (los datos se conservan para volver atrás)
+      m.geometry = g;
+    }
+    trimmed++;
+  }
+  return trimmed;
+}

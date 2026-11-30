@@ -15,7 +15,7 @@ import { createEntity, createCharacter, ENTITY_TYPES, syncBuildHealth, newGrip }
 import { gripCurve, gripSample, gripWorld, updateGrips, applyGripIK } from '../engine/GripSystem.js';
 import { buildRig, createAnimator } from '../engine/Rigs.js';
 import { VEHICLE_KINDS, VEHICLE_HELP } from '../engine/VehicleSystem.js';
-import { BUILD_PIECES, BUILD_MATERIALS, PREFABS, snapPiece, MODULE } from '../engine/BuildSystem.js';
+import { BUILD_PIECES, BUILD_MATERIALS, PREFABS, snapPiece, MODULE, fitFloorsToWalls } from '../engine/BuildSystem.js';
 import { ANIM_SLOTS, overrideKeyOf, ModelCache } from '../engine/ModelSystem.js';
 import { Physics, physicsOf } from '../engine/Physics.js';
 import { stepDynZones, windVector } from '../engine/DynZones.js';
@@ -649,6 +649,24 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
     for (const h of this.highlights || []) h.update();
     for (const obj of this.objects?.values() || []) for (const em of obj.userData.particleEmitters || []) em.update(dt || 0.016);
     if (this.active) this._stepTestPhysics(dt || 0.016);
+    this._fitFloors(dt || 0.016);
+  }
+
+  // Las paredes recortan el borde de los suelos (como un cutter). Se recalcula si se mueve, añade o borra una pieza.
+  _fitFloors(dt) {
+    this._fitT = (this._fitT || 0) - dt;
+    if (this._fitT > 0 || !this.objects) return;
+    this._fitT = 0.3;
+    const list = [];
+    let sig = '';
+    for (const o of this.objects.values()) {
+      if (!o.userData.buildPiece) continue;
+      list.push(o);
+      sig += o.id + ':' + o.position.x.toFixed(2) + ',' + o.position.y.toFixed(2) + ',' + o.position.z.toFixed(2) + ',' + o.rotation.y.toFixed(2) + ',' + o.scale.x.toFixed(2) + ',' + o.scale.y.toFixed(2) + ',' + o.scale.z.toFixed(2) + ',' + (o.visible ? 1 : 0) + ';';
+    }
+    if (sig === this._fitSig) return;
+    this._fitSig = sig;
+    try { fitFloorsToWalls(list); } catch (e) { console.warn('Suelos:', e); }
   }
 
   applyParticleHelpers() {

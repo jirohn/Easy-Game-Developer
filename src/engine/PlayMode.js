@@ -41,7 +41,7 @@ function autoAssignPaintedModel(project) {
 import { setupEnvironment } from './Environment.js';
 import { createEntity } from './ProjectData.js';
 import { clone, clamp, DEG, lerpAngle, disposeObject } from './utils.js';
-import { buildPieceObject, pieceSurface, BUILD_MATERIALS, BUILD_PIECES, MODULE } from './BuildSystem.js';
+import { buildPieceObject, pieceSurface, fitFloorsToWalls, BUILD_MATERIALS, BUILD_PIECES, MODULE } from './BuildSystem.js';
 import { createPartEmitters, ensureProjectParts, resolvePart } from './PartSystem.js';
 import { GRASS_UNIFORMS } from './GrassSystem.js';
 import { updateWet, updateSnow, drip, wettable, WET_SKY, WET_TIME } from './Wetness.js';
@@ -870,6 +870,8 @@ export class PlayMode {
       }
       this._addEntity(ent);
     }
+    // las paredes recortan el borde de los suelos que pisan (si no, ocupan el mismo sitio y parpadean)
+    try { fitFloorsToWalls(this.handles.filter((h) => h.type === 'build').map((h) => h.object)); } catch (e) { console.warn('Suelos:', e); }
   }
 
   findScript(ref) {

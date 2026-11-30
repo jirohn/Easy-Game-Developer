@@ -93,7 +93,7 @@
       <button class="btn" id="btn-help">Ayuda</button>
       <button class="btn" id="btn-about">Acerca de</button>
       <div class="spacer"></div>
-      <button class="btn" id="btn-browse" title="Abre un juego .gdeg (o un proyecto .json antiguo) de cualquier carpeta">📂 Cargar desde carpeta…</button>
+      <button class="btn" id="btn-browse" title="Abre un juego .egdg (o un proyecto .json antiguo) de cualquier carpeta">📂 Cargar desde carpeta…</button>
       <button class="btn primary" id="btn-close">Cerrar</button>
     </div>
   </div>
@@ -139,7 +139,7 @@
     };
 
     document.getElementById('btn-help').onclick = () => {
-      openModal('Ayuda', `<p>Desde esta pantalla puedes empezar rápido:</p><ul><li><b>Plantillas</b>: crea un proyecto nuevo con una base lista.</li><li><b>Proyectos recientes</b>: abre un juego guardado (<code>.gdeg</code>) en la carpeta <code>proyectos</code> o abierto hace poco.</li><li><b>Cargar desde carpeta</b>: abre un <code>.gdeg</code> (o un proyecto <code>.json</code> antiguo) de cualquier sitio.</li><li><b>Cerrar</b>: entra al editor con el último estado/autoguardado.</li></ul><p>Dentro del editor: <b>Ctrl+S</b> guarda, <b>F5</b> juega, y el menú de archivo permite abrir, exportar y configurar.</p>`);
+      openModal('Ayuda', `<p>Desde esta pantalla puedes empezar rápido:</p><ul><li><b>Plantillas</b>: crea un proyecto nuevo con una base lista.</li><li><b>Proyectos recientes</b>: abre un juego guardado (<code>.egdg</code>) en la carpeta <code>proyectos</code> o abierto hace poco.</li><li><b>Cargar desde carpeta</b>: abre un <code>.egdg</code> (o un proyecto <code>.json</code> antiguo) de cualquier sitio.</li><li><b>Cerrar</b>: entra al editor con el último estado/autoguardado.</li></ul><p>Dentro del editor: <b>Ctrl+S</b> guarda, <b>F5</b> juega, y el menú de archivo permite abrir, exportar y configurar.</p>`);
     };
 
     async function loadProjects() {

@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('egd', {
     },
   },
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),
+  onOpenPath: (cb) => { const fn = (_e, file) => cb(file); ipcRenderer.on('project:open-path', fn); return () => ipcRenderer.removeListener('project:open-path', fn); },
   launcher: {
     choose: (choice) => ipcRenderer.invoke('launcher:choose', choice),
     consume: () => ipcRenderer.invoke('launcher:consume'),

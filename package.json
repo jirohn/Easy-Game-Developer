@@ -1,6 +1,6 @@
 {
   "name": "easy-game-developer",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "description": "Easy Game Developer - motor de juegos 3D con terrenos modulares (Electron + three.js)",
   "main": "main.js",
   "scripts": {
@@ -38,6 +38,22 @@
       "maps/**/*",
       "herramientas/**/*",
       "pencil/**/*"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "egdg",
+        "name": "Juego de Easy Game Developer",
+        "description": "Juego de Easy Game Developer",
+        "icon": "egdg",
+        "role": "Editor"
+      },
+      {
+        "ext": "gdeg",
+        "name": "Juego de Easy Game Developer (formato anterior)",
+        "description": "Juego de Easy Game Developer",
+        "icon": "egdg",
+        "role": "Editor"
+      }
     ],
     "win": {
       "target": [

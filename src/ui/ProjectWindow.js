@@ -28,13 +28,13 @@ export function projectWindow({ mode = 'open', current = null } = {}) {
         <div class="pw-head">
           <img class="pw-logo" src="assets/egd-logo.png" alt="EGD">
           <div><div class="pw-title">${mode === 'new' ? 'Nuevo proyecto' : 'Abrir proyecto'}</div>
-          <div class="pw-sub">${mode === 'new' ? 'Elige una plantilla o sigue con uno de tus juegos' : 'Tus juegos recientes, las plantillas o cualquier archivo .gdeg'}</div></div>
+          <div class="pw-sub">${mode === 'new' ? 'Elige una plantilla o sigue con uno de tus juegos' : 'Tus juegos recientes, las plantillas o cualquier archivo .egdg'}</div></div>
           <div class="pw-spacer"></div>
           <button class="pw-x" data-act="cancel" title="Cerrar (Esc)">✕</button>
         </div>
         <div class="pw-content">${mode === 'new' ? sections.tpl + sections.recent : sections.recent + sections.tpl}</div>
         <div class="pw-footer">
-          <button class="pw-btn primary" data-act="browse" title="Abre un juego .gdeg (o un proyecto .json antiguo) de cualquier carpeta">📂 Cargar desde carpeta…</button>
+          <button class="pw-btn primary" data-act="browse" title="Abre un juego .egdg (o un proyecto .json antiguo) de cualquier carpeta">📂 Cargar desde carpeta…</button>
           ${E ? '<button class="pw-btn" data-act="import" title="Copia un proyecto de otra carpeta (con sus modelos y mapas) a la carpeta «proyectos»">📥 Importar a «proyectos»…</button><button class="pw-btn" data-act="folder" title="Abrir la carpeta «proyectos»">🗂 Carpeta</button>' : ''}
           <div class="pw-spacer"></div>
           <button class="pw-btn" data-act="cancel">Cancelar</button>

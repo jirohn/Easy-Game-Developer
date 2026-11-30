@@ -6,6 +6,12 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🧱 **Suelos y paredes ya no se montan**: en los pisos de arriba el borde del suelo y la parte alta de la pared de abajo ocupaban el mismo sitio y parpadeaban. Ahora cada pared recorta el borde del suelo que pisa, como un cutter. Y donde el suelo descansa sobre pilares, el suelo corta la punta del pilar. Se recalcula solo al mover, añadir o borrar piezas, y vale también para las piezas de 🧩 Parts.
+- 🗂 **Nueva extensión .egdg y se abre con EGD**: los juegos se guardan ahora como **.egdg** (los .gdeg y .json anteriores se siguen abriendo y al guardar pasan a .egdg). Con doble clic se abre el proyecto directamente. Si EGD ya está abierto, se abre en esa ventana. Tienen su propio icono (el de EGD dentro de un recuadro). Necesita la versión con instalador.
+- 🎬 **Presentación en todos los juegos compilados**: «Hecho con Easy Game Developer» y el logo de Nerds in Room al arrancar (unos 3 s; un toque o una tecla la salta). Después sale la pantalla de carga del propio juego.
+- 🔧 **Arreglo**: los juegos exportados en una carpeta no arrancaban porque faltaban archivos de three.js (cargadores OBJ/TGA, calcomanías…). Ahora se copian todos los que usa el motor.
+
+### Anteriores (v0.1.30)
 - 🔭 **Versiones simplificadas para la distancia (LOD)**: al jugar, los modelos con muchos triángulos reciben dos versiones más ligeras (≈40 % y ≈12 %) y se cambia según lo grande que se ven. En la prueba, 6 modelos de 100 000 triángulos bajaron de 663 000 a 450 000 triángulos dibujados por fotograma, sin diferencia visible.
   - Comparten los vértices del original: casi no gastan memoria y funcionan también con personajes animados.
   - La física sigue usando el modelo completo: se choca exactamente igual.

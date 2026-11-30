@@ -117,7 +117,9 @@ class App {
     ModelCache.on('ready', () => { if (!this.playing && this.current?.active && !['models', 'scripts', 'audio', 'agent', 'story'].includes(this.currentName)) { this.current.lastRev = -1; this.current.refresh?.(); this.current.renderPanels?.(); } });
     ModelCache.on('error', (m, e) => this.log(`No se pudo cargar el modelo «${m.name}»: ${e.message}`, 'error'));
     this.loadModels();
-    window.egd?.launcher?.onChoice?.((choice) => this.applyLauncherChoice(choice));
+    window.egd?.launcher?.onChoice?.((choice) => (choice?.fromFile ? this.applyProjectChoice({ file: choice.file }) : this.applyLauncherChoice(choice)));
+    // doble clic en un .egdg con EGD ya abierto
+    window.egd?.onOpenPath?.((file) => this.applyProjectChoice({ file }));
     // cerrar la ventana con cambios sin guardar: Guardar / No guardar / Cancelar
     window.egd?.app?.onCloseRequest?.(async () => {
       let ok = false;
@@ -425,12 +427,12 @@ class App {
         if (!path) { cancelado = true; return; }
         this.filePath = path;
         this.setAssetResolver();
-      } else download((this.project.name || 'juego') + '.gdeg', json);
+      } else download((this.project.name || 'juego') + '.egdg', json);
       await L.step('Actualizando el autoguardado…', 0.8);
       this.setDirty(false);
       this.snapshot = JSON.stringify(this.project);
       this.autosave();
-      this.toast('Proyecto guardado (.gdeg)');
+      this.toast('Proyecto guardado (.egdg)');
       await L.step('Listo', 1);
     });
     if (cancelado) return;
@@ -474,8 +476,8 @@ class App {
       if (!r) { if (choice.file) this.toast('No se encontró el proyecto (¿se movió o se borró?)'); return; }
       if (!fromLauncher && !(await this.confirmLeave('abrir otro proyecto'))) return;
       await this.replaceProject(r.json, r.filePath);
-      const legacy = r.filePath && !/\.gdeg$/i.test(r.filePath);
-      this.toast(choice.import ? 'Proyecto importado a la carpeta «proyectos»' : legacy ? 'Proyecto abierto (JSON antiguo: al guardar se guardará como .gdeg)' : 'Proyecto abierto');
+      const legacy = r.filePath && !/\.egdg$/i.test(r.filePath);
+      this.toast(choice.import ? 'Proyecto importado a la carpeta «proyectos»' : legacy ? 'Proyecto abierto (formato antiguo: al guardar se guardará como .egdg)' : 'Proyecto abierto');
       // lo que tenga este proyecto pasa también a la galería
       setTimeout(() => this.syncGallery(), 3000);
     } catch (e) { alert('No se pudo abrir: ' + e.message); }
@@ -905,7 +907,7 @@ function pickFile() {
   return new Promise((resolve) => {
     const i = document.createElement('input');
     i.type = 'file';
-    i.accept = '.gdeg,.json,application/json';
+    i.accept = '.egdg,.gdeg,.json,application/json';
     i.onchange = async () => { const f = i.files[0]; resolve(f ? { filePath: null, json: await f.text() } : null); };
     i.click();
   });

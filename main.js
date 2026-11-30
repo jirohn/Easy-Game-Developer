@@ -95,6 +95,8 @@ ipcMain.handle('launcher:consume', async () => {
   return c;
 });
 ipcMain.handle('launcher:ready', async () => {
+  // abierto con doble clic: la interfaz ya está lista, se abre el archivo
+  if (launcherChoice?.fromFile && win && !win.isDestroyed()) { win.webContents.send('launcher:choice', launcherChoice); launcherChoice = null; }
   if (splashWin && !splashWin.isDestroyed()) {
     const b = splashWin.getContentBounds();
     const from = b.height;
@@ -125,7 +127,33 @@ ipcMain.handle('launcher:about', async () => ({
   node: process.versions.node,
 }));
 
+// ---------- Abrir un .egdg con doble clic ----------
+// Windows pasa el archivo como argumento. Si EGD ya estaba abierto, el archivo va a esa ventana.
+const PROJ_ARG = /\.egdg$|\.gdeg$|\.egd\.json$/i;
+function fileFromArgv(argv) {
+  for (const a of (argv || []).slice(1)) {
+    if (typeof a === 'string' && PROJ_ARG.test(a)) { try { if (fs.existsSync(a)) return path.resolve(a); } catch { /* nada */ } }
+  }
+  return null;
+}
+let pendingOpen = fileFromArgv(process.argv);
+// Solo se reenvía a la ventana abierta cuando hay un archivo que abrir (sin archivo se puede abrir otro EGD).
+const gotLock = app.requestSingleInstanceLock({ file: pendingOpen });
+if (!gotLock && pendingOpen) app.quit();
+function openInWindow(file) {
+  if (!file) return;
+  addRecent(file);
+  if (win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore();
+    win.show(); win.focus();
+    win.webContents.send('project:open-path', file);
+  } else pendingOpen = file;
+}
+app.on('second-instance', (_e, argv, _cwd, data) => openInWindow(data?.file || fileFromArgv(argv)));
+app.on('open-file', (e, file) => { e.preventDefault(); if (app.isReady()) openInWindow(file); else pendingOpen = file; });   // macOS
+
 app.whenReady().then(async () => {
+  if (!gotLock && pendingOpen) return;
   // Limpia solo la caché de recursos (JS/CSS). NO borra localStorage ni IndexedDB:
   // ahí viven los proyectos, ajustes y partidas guardadas del usuario.
   try { await session.defaultSession.clearCache(); } catch { /* sin caché que limpiar */ }
@@ -141,7 +169,14 @@ app.whenReady().then(async () => {
       return net.fetch(req, { bypassCustomProtocolHandlers: true });
     });
   }
-  const splash = createSplash();
+  // abierto con doble clic en un .egdg: sin ventana de inicio, directo al proyecto
+  let splash = null;
+  if (pendingOpen) {
+    addRecent(pendingOpen);
+    launcherChoice = { file: pendingOpen, fromFile: true };
+    pendingOpen = null;
+    if (launcherDoneResolve) { launcherDoneResolve(); launcherDoneResolve = null; }
+  } else splash = createSplash();
   const main = createWindow();
   const mainReady = new Promise((resolve) => {
     main.once('ready-to-show', resolve);
@@ -163,13 +198,16 @@ const safeName = (s) => String(s || 'juego').normalize('NFD').replace(/[\u0300-\
 // carpeta «proyectos» junto a la app: ahí viven los proyectos (y su miniatura <nombre>.thumb.jpg)
 // En la versión instalada (.exe) la carpeta de la app es de solo lectura: los proyectos van a Documentos.
 const PROJ_DIR = app.isPackaged ? path.join(app.getPath('documents'), 'Easy Game Developer', 'proyectos') : path.join(__dirname, 'proyectos');
-// Formato de proyecto: .gdeg (GDE Game). Los antiguos .egd.json / .json se siguen abriendo.
-const GDEG = 'gdeg';
-const PROJ_FILE = /\.gdeg$|\.egd\.json$/i;
-const baseOf = (f) => f.replace(/\.gdeg$|\.egd\.json$|\.json$/i, '');
+// Formato de proyecto: .egdg (EGD Game). Los antiguos .gdeg / .egd.json / .json se siguen abriendo (y al guardar pasan a .egdg).
+const GDEG = 'egdg';
+const IS_CURRENT = /\.egdg$/i;
+const PROJ_FILE = /\.egdg$|\.gdeg$|\.egd\.json$/i;
+const BACKUP_FILE = /\.egdg$|\.gdeg$/i;
+const baseOf = (f) => f.replace(/\.egdg$|\.gdeg$|\.egd\.json$|\.json$/i, '');
+const rankOf = (f) => (IS_CURRENT.test(f) ? 3 : /\.gdeg$/i.test(f) ? 2 : 1);
 const thumbOf = (f) => baseOf(f) + '.thumb.jpg';
 const insideProj = (f) => path.resolve(f).startsWith(path.resolve(PROJ_DIR) + path.sep);
-const OPEN_FILTERS = [{ name: 'Juego de Easy Game Developer (.gdeg)', extensions: [GDEG, 'json'] }];
+const OPEN_FILTERS = [{ name: 'Juego de Easy Game Developer (.egdg)', extensions: [GDEG, 'gdeg', 'json'] }];
 
 // proyectos abiertos o guardados en otras carpetas (para «Proyectos recientes»)
 const recentFile = () => path.join(app.getPath('userData'), 'recientes.json');
@@ -191,13 +229,13 @@ ipcMain.handle('project:save', async (_e, { json, filePath, maps, assets, thumb,
     const r = await dialog.showSaveDialog(win, {
       title: 'Guardar proyecto',
       defaultPath: path.join(PROJ_DIR, safeName(name || 'mi-juego').toLowerCase() + '.' + GDEG),
-      filters: [{ name: 'Juego de Easy Game Developer (.gdeg)', extensions: [GDEG] }],
+      filters: [{ name: 'Juego de Easy Game Developer (.egdg)', extensions: [GDEG] }],
     });
     if (r.canceled || !r.filePath) return null;
     target = r.filePath;
   }
-  // a partir de ahora siempre se guarda como .gdeg (un proyecto .json antiguo se guarda a su lado como .gdeg)
-  if (!/\.gdeg$/i.test(target)) target = baseOf(target) + '.' + GDEG;
+  // siempre se guarda como .egdg (un proyecto .gdeg o .json antiguo se guarda a su lado como .egdg)
+  if (!IS_CURRENT.test(target)) target = baseOf(target) + '.' + GDEG;
   backupBefore(target, json);
   fs.writeFileSync(target, json, 'utf8');
   addRecent(target);
@@ -245,8 +283,8 @@ function backupBefore(target, json) {
     const dir = backupDir(target);
     fs.mkdirSync(dir, { recursive: true });
     const st = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
-    fs.writeFileSync(path.join(dir, `${path.basename(baseOf(target))}-${st}.gdeg`), old, 'utf8');
-    const all = fs.readdirSync(dir).filter((f) => /\.gdeg$/i.test(f)).sort();
+    fs.writeFileSync(path.join(dir, `${path.basename(baseOf(target))}-${st}.egdg`), old, 'utf8');
+    const all = fs.readdirSync(dir).filter((f) => BACKUP_FILE.test(f)).sort();
     for (const f of all.slice(0, Math.max(0, all.length - BACKUPS))) fs.rmSync(path.join(dir, f), { force: true });
   } catch (e) { console.warn('No se pudo hacer la copia de seguridad:', e.message); }
 }
@@ -255,7 +293,7 @@ ipcMain.handle('backups:list', async (_e, file) => {
     if (!file || !isKnown(file)) return [];
     const dir = backupDir(file);
     if (!fs.existsSync(dir)) return [];
-    return fs.readdirSync(dir).filter((f) => /\.gdeg$/i.test(f)).map((f) => {
+    return fs.readdirSync(dir).filter((f) => BACKUP_FILE.test(f)).map((f) => {
       const p = path.join(dir, f), st = fs.statSync(p);
       return { file: p, date: st.mtimeMs, size: st.size };
     }).sort((a, b) => b.date - a.date);
@@ -263,7 +301,7 @@ ipcMain.handle('backups:list', async (_e, file) => {
 });
 ipcMain.handle('backups:read', async (_e, file) => {
   // solo archivos dentro de una carpeta «.copias»
-  if (!file || !/[\\/]\.copias[\\/]/.test(file) || !/\.gdeg$/i.test(file) || !fs.existsSync(file)) return null;
+  if (!file || !/[\\/]\.copias[\\/]/.test(file) || !BACKUP_FILE.test(file) || !fs.existsSync(file)) return null;
   return { filePath: null, json: fs.readFileSync(file, 'utf8') };
 });
 ipcMain.handle('backups:folder', async (_e, file) => {
@@ -284,7 +322,7 @@ function projectInfo(file) {
   try { if (m) name = JSON.parse('"' + m[1] + '"'); } catch { /* nombre del archivo */ }
   const t = thumbOf(file);
   const thumb = fs.existsSync(t) ? 'data:image/jpeg;base64,' + fs.readFileSync(t).toString('base64') : null;
-  return { file, name, date: st.mtimeMs, size: st.size, thumb, legacy: !/\.gdeg$/i.test(file), folder: path.dirname(file), local: insideProj(file) };
+  return { file, name, date: st.mtimeMs, size: st.size, thumb, legacy: !IS_CURRENT.test(file), folder: path.dirname(file), local: insideProj(file) };
 }
 ipcMain.handle('projects:list', async () => {
   fs.mkdirSync(PROJ_DIR, { recursive: true });
@@ -295,9 +333,8 @@ ipcMain.handle('projects:list', async () => {
       if (!fs.existsSync(file)) continue;
       const key = path.resolve(baseOf(file)).toLowerCase();
       const prev = byBase.get(key);
-      // si hay .gdeg y .json del mismo proyecto, se enseña el .gdeg
-      if (prev && !prev.legacy) continue;
-      if (prev && prev.legacy && /\.json$/i.test(file)) continue;
+      // si hay varias versiones del mismo proyecto (.egdg, .gdeg, .json), se enseña la más nueva en formato
+      if (prev && rankOf(prev.file) >= rankOf(file)) continue;
       byBase.set(key, projectInfo(file));
     } catch { /* archivo raro */ }
   }

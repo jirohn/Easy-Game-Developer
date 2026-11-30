@@ -6,7 +6,7 @@ const safeName = (s) => String(s || 'juego').normalize('NFD').replace(/[̀-ͯ]/g
 const slugOf = (name) => safeName(name).toLowerCase().replace(/[^a-z0-9]/g, '') || 'juego';
 
 // Archivos de three.js que necesita el motor (los copia scripts/copy-three.js tras "npm install")
-const THREE_FILES = {
+const THREE_FILES_BASE = {
   'build/three.module.js': 'build/three.module.js',
   'examples/jsm/loaders/FBXLoader.js': 'addons/loaders/FBXLoader.js',
   'examples/jsm/loaders/GLTFLoader.js': 'addons/loaders/GLTFLoader.js',
@@ -34,6 +34,41 @@ const THREE_FILES = {
   'examples/jsm/shaders/FXAAShader.js': 'addons/shaders/FXAAShader.js',
   'examples/jsm/math/SimplexNoise.js': 'addons/math/SimplexNoise.js',
 };
+
+// Además de la lista fija, se copian todos los «three/addons/...» que usa el motor y lo que esos archivos importan
+// (antes faltaban OBJLoader, TGALoader, DecalGeometry... y el juego exportado no arrancaba).
+function threeFileMap(threeDir, engineDir, fs, path) {
+  const map = Object.assign({}, THREE_FILES_BASE);
+  const queue = [];
+  const walk = (d) => {
+    for (const f of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, f.name);
+      if (f.isDirectory()) walk(p);
+      else if (/\.js$/.test(f.name)) {
+        const src = fs.readFileSync(p, 'utf8');
+        const re = /three\/addons\/([A-Za-z0-9_\/.-]+\.js)/g;
+        let m;
+        while ((m = re.exec(src))) queue.push(m[1]);
+      }
+    }
+  };
+  try { walk(engineDir); } catch (e) { /* sin motor */ }
+  const jsm = path.join(threeDir, 'examples', 'jsm');
+  const seen = new Set();
+  while (queue.length) {
+    const rel = path.posix.normalize(queue.shift());
+    if (seen.has(rel) || rel.startsWith('..')) continue;
+    seen.add(rel);
+    const abs = path.join(jsm, rel);
+    if (!fs.existsSync(abs)) continue;
+    map['examples/jsm/' + rel] = 'addons/' + rel;
+    const src = fs.readFileSync(abs, 'utf8');
+    const re = /(?:from|import)\s*['"](\.{1,2}\/[^'"]+)['"]/g;
+    let m;
+    while ((m = re.exec(src))) queue.push(path.posix.join(path.posix.dirname(rel), m[1]));
+  }
+  return map;
+}
 
 function readDir(dir, base = dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -163,8 +198,10 @@ ${list.map((p) => JOBS[p]).join('\n')}
 const COPY_THREE = `// Copia los archivos de three.js que usa el juego a game/lib (se ejecuta solo tras "npm install")
 const fs = require('fs');
 const path = require('path');
-const files = ${JSON.stringify(THREE_FILES, null, 2)};
+const THREE_FILES_BASE = ${JSON.stringify(THREE_FILES_BASE, null, 2)};
+${threeFileMap.toString()}
 const src = path.join(__dirname, '..', 'node_modules', 'three');
+const files = threeFileMap(src, path.join(__dirname, '..', 'game', 'engine'), fs, path);
 const dst = path.join(__dirname, '..', 'game', 'lib', 'three');
 for (const [from, to] of Object.entries(files)) {
   const target = path.join(dst, to);
@@ -205,19 +242,44 @@ function gameFiles({ json, name, assets, engineDir, includeSource = false, brand
   add('game/project.js', 'export default ' + json + ';\n');
   add('game/project.json', json);
   add('game/assets.js', 'export default ' + JSON.stringify(assets || {}) + ';\n');
+  // Logos de la presentación (en todos los juegos compilados con EGD)
+  const ASSETS = path.join(__dirname, 'src', 'assets');
+  for (const f of ['egd-logo.png', 'nir-logo.png']) { try { add('game/' + f, fs.readFileSync(path.join(ASSETS, f))); } catch { /* sin logo */ } }
   add('game/index.html', `<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>${title.replace(/</g, '')}</title>${icon ? '\n<link rel="icon" href="icon.png">' : ''}
-<meta name="theme-color" content="${appCfg.splash?.bg || '#000000'}">
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}#game{position:fixed;inset:0}</style>
+<meta name="theme-color" content="#07090d">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}#game{position:fixed;inset:0}
+#egd-splash{position:fixed;inset:0;z-index:2147483000;background:radial-gradient(ellipse at 50% 42%,#18202c 0%,#07090d 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3.2vmin;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#cfd8e3;transition:opacity .6s ease;cursor:pointer;user-select:none}
+#egd-splash .made{font-size:clamp(11px,2.1vmin,18px);letter-spacing:.32em;text-transform:uppercase;opacity:0;animation:egdIn .7s ease .15s forwards}
+#egd-splash .egd{width:min(62vmin,420px);height:auto;opacity:0;transform:scale(.9);animation:egdIn .8s cubic-bezier(.2,.9,.3,1.2) .3s forwards;filter:drop-shadow(0 6px 22px rgba(0,0,0,.6))}
+#egd-splash .by{display:flex;align-items:center;gap:2vmin;font-size:clamp(10px,1.8vmin,15px);letter-spacing:.2em;text-transform:uppercase;color:#8d9aab;opacity:0;animation:egdIn .7s ease .9s forwards}
+#egd-splash .nir{height:min(22vmin,130px);width:auto}
+#egd-splash.out{opacity:0;pointer-events:none}
+@keyframes egdIn{to{opacity:1;transform:none}}</style>
 <script type="importmap">{"imports":{"three":"./lib/three/build/three.module.js","three/addons/":"./lib/three/addons/"}}</script>
 </head><body><div id="game"></div>
+<div id="egd-splash"><div class="made">Hecho con</div><img class="egd" src="egd-logo.png" alt="Easy Game Developer"><div class="by"><span>por</span><img class="nir" src="nir-logo.png" alt="Nerds in Room"></div></div>
 <script type="module">
 import { PlayMode } from './engine/PlayMode.js';
 import project from './project.js';
 import assets from './assets.js';
-new PlayMode(document.getElementById('game'), project, { standalone: true, assets }).start();
+// Presentación de Easy Game Developer y Nerds in Room (≈2,8 s; un toque o una tecla la salta tras 1 s).
+// Después empieza el juego (con su propia pantalla de carga, si tiene).
+const sp = document.getElementById('egd-splash');
+const t0 = performance.now();
+let started = false;
+const go = () => {
+  if (started) return; started = true;
+  sp.classList.add('out');
+  setTimeout(() => sp.remove(), 700);
+  new PlayMode(document.getElementById('game'), project, { standalone: true, assets }).start();
+};
+const skip = () => { if (performance.now() - t0 > 1000) go(); };
+sp.addEventListener('pointerdown', skip);
+addEventListener('keydown', skip, { once: false });
+setTimeout(go, 2800);
 </script></body></html>
 `);
 
@@ -325,8 +387,8 @@ npm run android:open
 }
 
 // Archivos de three.js para una exportación local (sin tener que ejecutar npm install)
-function threeLibFiles(threeDir) {
-  return Object.entries(THREE_FILES).map(([from, to]) => ({ path: 'game/lib/three/' + to, data: fs.readFileSync(path.join(threeDir, from)) }));
+function threeLibFiles(threeDir, engineDir = path.join(__dirname, 'src', 'engine')) {
+  return Object.entries(threeFileMap(threeDir, engineDir, fs, path)).map(([from, to]) => ({ path: 'game/lib/three/' + to, data: fs.readFileSync(path.join(threeDir, from)) }));
 }
 
 module.exports = { PLATFORMS, buildWorkflow, gameFiles, threeLibFiles, safeName, slugOf };
