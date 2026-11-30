@@ -1,100 +1,57 @@
-// Llamadas a la IA desde el proceso principal de Electron (sin CORS): Claude, OpenAI, Gemini y servidores locales
-const PROVIDERS = {
-  anthropic: 'https://api.anthropic.com/v1',
-  openai: 'https://api.openai.com/v1',
-  gemini: 'https://generativelanguage.googleapis.com/v1beta',
-};
+// IA desde el proceso principal de Electron (sin límites de CORS del navegador).
+// El protocolo de cada proveedor está en src/engine/AIProtocol.js (el mismo que usa la versión web).
+const path = require('path');
+const fs = require('fs');
+const { pathToFileURL } = require('url');
 
-async function json(r) {
-  const t = await r.text();
-  let j = {};
-  try { j = t ? JSON.parse(t) : {}; } catch { j = { raw: t }; }
-  if (!r.ok) throw new Error(`La IA respondió ${r.status}: ${(j.error?.message || j.message || t || '').toString().slice(0, 300)}`);
-  return j;
+let protoP = null;
+const proto = () => (protoP ||= import(pathToFileURL(path.join(__dirname, 'src', 'engine', 'AIProtocol.js')).href));
+
+// Catálogo de modelos (el mismo que usa OpenCode: models.dev), guardado 24 h en la carpeta de la app
+let catalogMem = null;
+async function catalog({ force = false, cacheDir = null } = {}) {
+  const P = await proto();
+  const file = cacheDir ? path.join(cacheDir, 'catalogo-modelos.json') : null;
+  const fresh = (c) => c && Date.now() - c.t < 24 * 3600e3;
+  if (!force && fresh(catalogMem)) return catalogMem;
+  if (!force && file) {
+    try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); if (fresh(c)) return (catalogMem = c); } catch { /* sin caché */ }
+  }
+  try {
+    const res = await fetch(P.CATALOG_URL, { headers: { accept: 'application/json' } });
+    if (!res.ok) throw new Error('El catálogo respondió ' + res.status);
+    const c = { t: Date.now(), data: P.trimCatalog(await res.json()) };
+    catalogMem = c;
+    if (file) { try { fs.mkdirSync(cacheDir, { recursive: true }); fs.writeFileSync(file, JSON.stringify(c)); } catch { /* sin caché */ } }
+    return c;
+  } catch (e) {
+    // sin internet: el último catálogo guardado, aunque sea viejo
+    if (catalogMem) return catalogMem;
+    if (file) { try { return (catalogMem = JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { /* nada */ } }
+    throw e;
+  }
+}
+const catData = async (opts) => { try { return (await catalog(opts)).data; } catch { return {}; } };
+
+// Peticiones en curso (para poder cancelarlas desde la interfaz)
+const running = new Map();
+
+async function chat(s, system, user, maxTokens = 8000, opts = {}) {
+  const P = await proto();
+  const ctl = new AbortController();
+  if (opts.id) running.set(opts.id, ctl);
+  try {
+    const cat = s.provider === 'catalog' ? await catData(opts) : null;
+    return await P.chatWith(fetch, s, cat, { system, user, maxTokens, signal: ctl.signal, onText: opts.onText });
+  } finally { if (opts.id) running.delete(opts.id); }
+}
+function cancel(id) { const c = running.get(id); if (c) { c.abort(); running.delete(id); return true; } return false; }
+
+async function models(s, opts = {}) {
+  const P = await proto();
+  const cat = await catData(opts);
+  const list = await P.modelsWith(fetch, s, cat);
+  return list;
 }
 
-const keyOf = (s) => (s.keys || {})[s.provider] || '';
-const modelOf = (s) => (s.models || {})[s.provider] || '';
-const localUrl = (s) => String(s.baseUrl || 'http://localhost:11434/v1').replace(/\/+$/, '');
-
-// Lee una respuesta en streaming (Server-Sent Events). La conexión no queda inactiva aunque la respuesta tarde minutos.
-async function readSSE(r, pick) {
-  if (!r.ok) await json(r);
-  const reader = r.body.getReader();
-  const dec = new TextDecoder();
-  let buf = '', out = '', stop = false;
-  const handle = (block) => {
-    for (const line of block.split('\n')) {
-      if (!line.startsWith('data:')) continue;
-      const data = line.slice(5).trim();
-      if (!data || data === '[DONE]') { if (data === '[DONE]') stop = true; continue; }
-      let j;
-      try { j = JSON.parse(data); } catch { continue; }
-      if (j.type === 'error' || (j.error && !j.choices)) throw new Error('La IA respondió con un error: ' + (j.error?.message || JSON.stringify(j.error)).slice(0, 300));
-      out += pick(j) || '';
-    }
-  };
-  while (!stop) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
-    let i;
-    while ((i = buf.indexOf('\n\n')) >= 0) { handle(buf.slice(0, i)); buf = buf.slice(i + 2); }
-  }
-  if (buf.trim()) handle(buf);
-  try { reader.cancel(); } catch { /* nada */ }
-  return out;
-}
-
-async function chat(s, system, user, maxTokens = 8000) {
-  const key = keyOf(s), model = modelOf(s);
-  if (s.provider === 'anthropic') {
-    const r = await fetch(PROVIDERS.anthropic + '/messages', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model, max_tokens: maxTokens, stream: true, system, messages: [{ role: 'user', content: user }] }),
-    });
-    return readSSE(r, (j) => (j.type === 'content_block_delta' ? j.delta?.text : ''));
-  }
-  if (s.provider === 'gemini') {
-    const id = model.replace(/^models\//, '');
-    const r = await fetch(`${PROVIDERS.gemini}/models/${id}:streamGenerateContent?alt=sse`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { maxOutputTokens: maxTokens } }),
-    });
-    return readSSE(r, (j) => (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join(''));
-  }
-  const base = s.provider === 'openai' ? PROVIDERS.openai : localUrl(s);
-  const headers = { 'content-type': 'application/json' };
-  if (key) headers.authorization = 'Bearer ' + key;
-  const body = { model, stream: true, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] };
-  if (s.provider === 'openai') body.max_completion_tokens = maxTokens; else body.max_tokens = maxTokens;
-  const r = await fetch(base + '/chat/completions', { method: 'POST', headers, body: JSON.stringify(body) });
-  // algunos servidores locales ignoran "stream" y devuelven JSON normal
-  if ((r.headers.get('content-type') || '').includes('application/json')) return (await json(r)).choices?.[0]?.message?.content || '';
-  return readSSE(r, (j) => j.choices?.[0]?.delta?.content || '');
-}
-
-// Lista de modelos disponibles para la clave configurada: [{ id, name }]
-async function models(s) {
-  const key = keyOf(s);
-  if (s.provider === 'anthropic') {
-    const j = await json(await fetch(PROVIDERS.anthropic + '/models?limit=100', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } }));
-    return (j.data || []).map((m) => ({ id: m.id, name: m.display_name || m.id }));
-  }
-  if (s.provider === 'gemini') {
-    const j = await json(await fetch(PROVIDERS.gemini + '/models?pageSize=200', { headers: { 'x-goog-api-key': key } }));
-    return (j.models || [])
-      .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
-      .map((m) => ({ id: m.name.replace(/^models\//, ''), name: m.displayName || m.name }));
-  }
-  const base = s.provider === 'openai' ? PROVIDERS.openai : localUrl(s);
-  const headers = key ? { authorization: 'Bearer ' + key } : {};
-  const j = await json(await fetch(base + '/models', { headers }));
-  let list = (j.data || j.models || []).map((m) => ({ id: m.id || m.name, name: m.id || m.name }));
-  if (s.provider === 'openai') list = list.filter((m) => /^(gpt|o\d|chatgpt)/i.test(m.id) && !/audio|realtime|transcribe|tts|image|search|embedding/i.test(m.id));
-  return list.sort((a, b) => b.id.localeCompare(a.id));
-}
-
-module.exports = { chat, models };
+module.exports = { chat, models, catalog, cancel };

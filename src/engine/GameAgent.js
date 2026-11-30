@@ -1,7 +1,7 @@
 // Agente IA que crea juegos completos usando las herramientas del motor.
 // Trabaja por pasos: piensa → usa herramientas → mira los resultados → corrige → … hasta terminar.
 // Funciona con cualquier proveedor (Claude, OpenAI, Gemini, local) porque las acciones van en JSON.
-import { aiChat, extractJSON } from './AIService.js';
+import { aiChat, extractJSON, cancelAI } from './AIService.js';
 import { MAP_SYSTEM, ITEM_SYSTEM, CHAR_SYSTEM, SCRIPT_SYSTEM, applyMapPlan, itemFromJSON, characterFromJSON, cleanParts } from './AIGenerators.js';
 import { createEntity, createEmptyProject, migrateProject, ENTITY_TYPES } from './ProjectData.js';
 import { heightAtWorld, flattenArea, TILE_TYPES, worldToTile } from './TerrainSystem.js';
@@ -563,7 +563,7 @@ export class GameAgent {
         this.emit('thinking', { step, max: this.maxSteps });
         let reply;
         try {
-          reply = await aiChat(sys, user, { maxTokens: 12000 });
+          reply = await aiChat(sys, user, { maxTokens: 12000, onProgress: (chars) => this.emit('writing', { step, chars }) });
         } catch (e) {
           this.emit('error', { message: e.message });
           break;
@@ -633,5 +633,6 @@ export class GameAgent {
     ].filter(Boolean).join('\n\n');
   }
 
-  stop() { this.stopped = true; }
+  // parar también corta la respuesta que esté escribiendo la IA (no hay que esperar a que termine)
+  stop() { this.stopped = true; cancelAI(); }
 }

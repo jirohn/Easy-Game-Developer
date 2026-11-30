@@ -192,6 +192,7 @@ ipcMain.handle('project:save', async (_e, { json, filePath, maps, assets, thumb,
   }
   // a partir de ahora siempre se guarda como .gdeg (un proyecto .json antiguo se guarda a su lado como .gdeg)
   if (!/\.gdeg$/i.test(target)) target = baseOf(target) + '.' + GDEG;
+  backupBefore(target, json);
   fs.writeFileSync(target, json, 'utf8');
   addRecent(target);
   // miniatura de la escena (para la ventana de «Nuevo»)
@@ -225,6 +226,46 @@ ipcMain.handle('project:open', async () => {
   if (r.canceled || !r.filePaths[0]) return null;
   addRecent(r.filePaths[0]);
   return { filePath: r.filePaths[0], json: fs.readFileSync(r.filePaths[0], 'utf8') };
+});
+
+// Copias de seguridad: antes de guardar, la versión anterior va a «.copias/<proyecto>/» (se guardan las 15 últimas)
+const BACKUPS = 15;
+const backupDir = (file) => path.join(path.dirname(file), '.copias', path.basename(baseOf(file)));
+function backupBefore(target, json) {
+  try {
+    if (!fs.existsSync(target)) return;
+    const old = fs.readFileSync(target, 'utf8');
+    if (old === json || old.length < 20) return;
+    const dir = backupDir(target);
+    fs.mkdirSync(dir, { recursive: true });
+    const st = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+    fs.writeFileSync(path.join(dir, `${path.basename(baseOf(target))}-${st}.gdeg`), old, 'utf8');
+    const all = fs.readdirSync(dir).filter((f) => /\.gdeg$/i.test(f)).sort();
+    for (const f of all.slice(0, Math.max(0, all.length - BACKUPS))) fs.rmSync(path.join(dir, f), { force: true });
+  } catch (e) { console.warn('No se pudo hacer la copia de seguridad:', e.message); }
+}
+ipcMain.handle('backups:list', async (_e, file) => {
+  try {
+    if (!file || !isKnown(file)) return [];
+    const dir = backupDir(file);
+    if (!fs.existsSync(dir)) return [];
+    return fs.readdirSync(dir).filter((f) => /\.gdeg$/i.test(f)).map((f) => {
+      const p = path.join(dir, f), st = fs.statSync(p);
+      return { file: p, date: st.mtimeMs, size: st.size };
+    }).sort((a, b) => b.date - a.date);
+  } catch { return []; }
+});
+ipcMain.handle('backups:read', async (_e, file) => {
+  // solo archivos dentro de una carpeta «.copias»
+  if (!file || !/[\\/]\.copias[\\/]/.test(file) || !/\.gdeg$/i.test(file) || !fs.existsSync(file)) return null;
+  return { filePath: null, json: fs.readFileSync(file, 'utf8') };
+});
+ipcMain.handle('backups:folder', async (_e, file) => {
+  if (!file || !isKnown(file)) return false;
+  const dir = backupDir(file);
+  fs.mkdirSync(dir, { recursive: true });
+  shell.openPath(dir);
+  return true;
 });
 
 // proyectos de la carpeta «proyectos» y los recientes de otras carpetas (con su miniatura)
@@ -381,8 +422,16 @@ ipcMain.handle('model:search', async (_e, { query, opts } = {}) => modelSearch.s
 
 // ---------- IA (desde el proceso principal: sin problemas de CORS) ----------
 const ai = require('./ai');
-ipcMain.handle('ai:chat', async (_e, { settings, system, user, maxTokens }) => ai.chat(settings, system, user, maxTokens));
-ipcMain.handle('ai:models', async (_e, { settings }) => ai.models(settings));
+const aiCache = () => path.join(app.getPath('userData'), 'ia');
+// el texto va llegando a la interfaz mientras la IA escribe (para enseñar el progreso y poder cancelar)
+ipcMain.handle('ai:chat', async (e, { settings, system, user, maxTokens, id }) => {
+  let last = 0;
+  const onText = id ? (_t, all) => { const now = Date.now(); if (now - last > 250) { last = now; try { e.sender.send('ai:progress', { id, chars: all.length, tail: all.slice(-160) }); } catch { /* ventana cerrada */ } } } : null;
+  return ai.chat(settings, system, user, maxTokens, { id, onText, cacheDir: aiCache() });
+});
+ipcMain.handle('ai:cancel', async (_e, id) => ai.cancel(id));
+ipcMain.handle('ai:models', async (_e, { settings }) => ai.models(settings, { cacheDir: aiCache() }));
+ipcMain.handle('ai:catalog', async (_e, { force } = {}) => (await ai.catalog({ force, cacheDir: aiCache() })).data);
 
 // ---------- Mapas sueltos (JSON) ----------
 ipcMain.handle('map:save', async (_e, { json, name }) => {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#101217">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com http://localhost:* http://127.0.0.1:*">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*">
   <title>Easy Game Developer</title>
   <link rel="icon" type="image/png" href="assets/egd-logo.png">
   <link rel="stylesheet" href="styles.css">
@@ -35,7 +35,7 @@
 </head>
 <body>
   <header id="topbar">
-    <div class="brand"><img class="logo-img" src="assets/egd-logo.png" alt="EGD logo"><span class="brand-name">Easy Game Developer</span><span class="app-ver" id="app-version">v0.1.19</span></div>
+    <div class="brand"><img class="logo-img" src="assets/egd-logo.png" alt="EGD logo"><span class="brand-name">Easy Game Developer</span><span class="app-ver" id="app-version">v0.1.24</span></div>
     <div class="editor-select" id="editor-select">
       <button class="editor-current" id="editor-current" title="Cambiar editor (menú estilo Blender)" aria-haspopup="menu" aria-expanded="false"><span id="editor-current-icon">🧊</span><span id="editor-current-name">Escena</span><span class="editor-caret">▾</span></button>
       <div class="editor-dropdown hidden" id="editor-dropdown" role="menu">
@@ -61,6 +61,7 @@
     <div class="spacer"></div>
     <input id="project-name" title="Nombre del juego">
     <div class="actions">
+      <button id="btn-palette" class="btn icon" title="Buscar comandos, editores y elementos del proyecto (Ctrl+K)">🔎</button>
       <button id="btn-undo" class="btn icon" title="Deshacer (Ctrl+Z)">↶</button>
       <button id="btn-redo" class="btn icon" title="Rehacer (Ctrl+Y)">↷</button>
       <div class="file-menu">
@@ -106,6 +107,6 @@
     <div id="console-body"></div>
   </div>
   <div id="toast-host"></div>
-  <script type="module" src="app.js?v=0.1.23"></script>
+  <script type="module" src="app.js?v=0.1.24"></script>
 </body>
 </html>

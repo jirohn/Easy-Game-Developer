@@ -62,7 +62,7 @@ export class AgentEditor {
       el('div', { class: 'agent-model' + (aiConfigured(s) ? '' : ' warn') },
         aiConfigured(s) ? `${AI_PROVIDERS[s.provider]} · ${s.models[s.provider]}` : '⚠ Configura la IA primero',
         button('⚙', () => openAISettings(), 'small', 'Configurar IA')),
-      hint('Para juegos completos funcionan mucho mejor los modelos grandes (Claude Opus o Sonnet, GPT-5, Gemini Pro).')));
+      hint('Para juegos completos funcionan mucho mejor los modelos grandes (Claude Opus o Sonnet, GPT-5, Gemini Pro, Kimi o GLM vía OpenCode).')));
     const g = section('Empezar desde un tipo de juego', help("**Empezar desde un tipo de juego**\nSección de configuración: Empezar desde un tipo de juego.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/agent-empezar-desde-un-tipo-de-juego.gif"));
     const grid = el('div', { class: 'genre-grid' });
     for (const gn of GENRES) {
@@ -181,6 +181,14 @@ export class AgentEditor {
   }
 
   onEvent(e) {
+    // mientras la IA escribe solo cambia el texto de estado (sin repintar el panel)
+    if (e.type === 'writing') {
+      this.status = `Paso ${e.step}: la IA está escribiendo… ${e.chars.toLocaleString('es-ES')} caracteres`;
+      if (this._agentBadge) taskBadge('agent', this.status);
+      const st = this.active && this.app.center.querySelector('.agent-status');
+      if (st) st.textContent = this.status;
+      return;
+    }
     switch (e.type) {
       case 'thinking': this.step = e.step; this.status = `Paso ${e.step}: pensando…`; break;
       case 'plan': this.plan = e.plan; break;

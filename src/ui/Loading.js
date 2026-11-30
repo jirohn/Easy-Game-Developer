@@ -46,8 +46,14 @@ function closeScreen(s) {
 
 // withLoading(título, async (L) => { await L.step('Paso…', 0.5); ... })
 // Muestra la pantalla al menos minMs (por defecto 350 ms) para que las cargas rápidas no parpadeen.
-export async function withLoading(title, fn, { minMs = 350 } = {}) {
+// onCancel: añade un botón «Cancelar» (para tareas largas como las de la IA).
+export async function withLoading(title, fn, { minMs = 350, onCancel = null } = {}) {
   const s = openScreen(title, minMs);
+  let cancelBtn = null;
+  if (onCancel) {
+    cancelBtn = el('button', { class: 'ld-cancel', onclick: () => { cancelBtn.disabled = true; cancelBtn.textContent = 'Cancelando…'; onCancel(); } }, 'Cancelar');
+    s.box.firstChild.append(cancelBtn);
+  }
   const api = {
     title: (t) => { if (screen === s) s.label.textContent = t; },
     step: async (text, pct = null) => {
@@ -64,6 +70,7 @@ export async function withLoading(title, fn, { minMs = 350 } = {}) {
   } finally {
     const restante = s.minMs - (performance.now() - s.t0);
     if (restante > 0 && screen === s && s.depth === 1) await wait(restante);
+    cancelBtn?.remove();
     closeScreen(s);
   }
 }

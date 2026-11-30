@@ -283,3 +283,9 @@ Un modelo con **todo lo suyo** en un solo archivo: tipo, altura, escala, orienta
 
 - La release trae **instalador** (`…-Windows-Instalador.exe`, asistente en español con la portada de EGD y Nerds in Room, elección de carpeta y accesos directos) y **portable** (`…-Windows-Portable.exe`).
 - Las imágenes del instalador están en `build/` (`installerSidebar.bmp` 164×314, `installerHeader.bmp` 150×57, `icon.ico`) y la página de bienvenida en `build/installer.nsh`.
+
+## IA y herramientas profesionales (v0.1.24)
+
+- **IA**: secciones para Claude, OpenAI, **Gemini**, **OpenCode Zen** y **Más proveedores** (catálogo models.dev, el mismo que usa OpenCode: OpenRouter, Groq, Mistral, xAI…) y Local. El protocolo de todos está en `src/engine/AIProtocol.js` y lo comparten la app de escritorio (`ai.js`) y la web/Android (`AIService.js`). OpenCode Zen elige el formato según el modelo: Claude → Messages, GPT/Grok → Responses, Gemini → Google, el resto → Chat Completions. El catálogo se guarda 24 h en `userData/ia/`.
+- **Ctrl+K** paleta de comandos · **Ctrl+Shift+P** problemas del proyecto · **F3** monitor de rendimiento · **F1** atajos.
+- **Copias de seguridad**: al guardar, la versión anterior va a `.copias/<proyecto>/` junto al proyecto (se guardan las 15 últimas).

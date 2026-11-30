@@ -10,6 +10,11 @@ contextBridge.exposeInMainWorld('egd', {
     folder: () => ipcRenderer.invoke('projects:folder'),
     forget: (file) => ipcRenderer.invoke('projects:forget', file),
   },
+  backups: {
+    list: (file) => ipcRenderer.invoke('backups:list', file),
+    read: (file) => ipcRenderer.invoke('backups:read', file),
+    folder: (file) => ipcRenderer.invoke('backups:folder', file),
+  },
   // cerrar la app: la interfaz pregunta si hay cambios sin guardar
   app: {
     onCloseRequest: (cb) => { const fn = () => cb(); ipcRenderer.on('app:close-request', fn); return () => ipcRenderer.removeListener('app:close-request', fn); },
@@ -26,6 +31,9 @@ contextBridge.exposeInMainWorld('egd', {
   exportGame: (json, name, assets, branding) => ipcRenderer.invoke('project:export', { json, name, assets, branding }),
   aiChat: (payload) => ipcRenderer.invoke('ai:chat', payload),
   aiModels: (payload) => ipcRenderer.invoke('ai:models', payload),
+  aiCatalog: (payload) => ipcRenderer.invoke('ai:catalog', payload || {}),
+  aiCancel: (id) => ipcRenderer.invoke('ai:cancel', id),
+  onAIProgress: (cb) => { const fn = (_e, d) => cb(d); ipcRenderer.on('ai:progress', fn); return () => ipcRenderer.removeListener('ai:progress', fn); },
   github: {
     user: (token) => ipcRenderer.invoke('github:user', { token }),
     push: (payload) => ipcRenderer.invoke('github:push', payload),
