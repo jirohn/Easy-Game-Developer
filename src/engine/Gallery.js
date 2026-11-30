@@ -6,6 +6,8 @@ import { PRESET_SCRIPTS } from './presets.js';
 import { uid } from './utils.js';
 import { ModelCache } from './ModelSystem.js';
 import { renderModelThumb } from './ModelThumb.js';
+import { cachedGif } from './AnimPreview.js';
+import { gifKey } from './AnimLibrary.js';
 
 export const GALLERY_KINDS = {
   character: { icon: '🧍', name: 'Personajes', one: 'personaje' },
@@ -15,6 +17,7 @@ export const GALLERY_KINDS = {
   item: { icon: '⚔️', name: 'Equipamiento', one: 'objeto de equipo' },
   script: { icon: '⚡', name: 'Micro-códigos', one: 'micro-código' },
   sound: { icon: '🎵', name: 'Sonidos', one: 'sonido' },
+  anim: { icon: '🎞', name: 'Animaciones', one: 'animación' },
 };
 
 const PRESET_IDS = new Set(PRESET_SCRIPTS.map((p) => p.id));
@@ -88,11 +91,11 @@ function hash(str) {
   return (h >>> 0).toString(36);
 }
 const clone = (o) => JSON.parse(JSON.stringify(o));
-const COLS = ['models', 'characters', 'items', 'scripts', 'sounds'];
+const COLS = ['models', 'characters', 'items', 'scripts', 'sounds', 'animations'];
 
 // Todo lo que necesita "root" para funcionar en otro proyecto (modelos, personajes, scripts… y sus archivos)
 export function collectDeps(project, root) {
-  const deps = { models: [], characters: [], items: [], scripts: [], sounds: [] };
+  const deps = { models: [], characters: [], items: [], scripts: [], sounds: [], animations: [] };
   const assets = {};
   let text = JSON.stringify(root), changed = true;
   while (changed) {
@@ -191,6 +194,14 @@ export async function syncProject(project, getBuffer) {
   for (const i of project.items || []) await put('item', i);
   for (const s of project.scripts || []) if (!PRESET_IDS.has(s.id) && s.code?.trim()) await put('script', s);
   for (const s of project.sounds || []) await put('sound', s);
+  // animaciones de la biblioteca, con su GIF como miniatura
+  for (const a of project.animations || []) {
+    try {
+      const entry = makeEntry(project, 'anim', a);
+      entry.thumb = await cachedGif(gifKey(a)) || undefined;
+      if (await saveEntry(entry, getBuffer, index)) n++;
+    } catch (e) { console.warn('Galería: animación', e); }
+  }
   const seenV = new Set();
   for (const e of project.entities || []) {
     if (e.type !== 'vehicle') continue;
@@ -222,7 +233,7 @@ export async function importEntry(project, gid) {
     for (const o of entry.deps?.[c] || []) if (!project[c].some((x) => x.id === o.id)) { project[c].push(clone(o)); added++; }
   }
   const d = clone(entry.data);
-  const col = { character: 'characters', model: 'models', item: 'items', script: 'scripts', sound: 'sounds' }[entry.kind];
+  const col = { character: 'characters', model: 'models', item: 'items', script: 'scripts', sound: 'sounds', anim: 'animations' }[entry.kind];
   if (col) {
     const exists = project[col].find((x) => x.id === d.id);
     if (!exists) { project[col].push(d); added++; }

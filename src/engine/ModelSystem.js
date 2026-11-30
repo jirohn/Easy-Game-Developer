@@ -228,7 +228,7 @@ async function capTextures(res) {
   return res;
 }
 
-async function parseBuffer(buffer, ext, getBuffer, assets, assetId) {
+export async function parseBuffer(buffer, ext, getBuffer, assets, assetId) {
   return capTextures(await parseBufferRaw(buffer, ext, getBuffer, assets, assetId));
 }
 
@@ -377,6 +377,7 @@ const CANON_BONES = {
   pelvis: 'hips', hip: 'hips', rootmotion: 'hips',
   spine01: 'spine', spine02: 'spine1', spine03: 'spine2',
   abdomen: 'spine', waist: 'spine', chest: 'spine1', upperchest: 'spine2',
+  neck01: 'neck', neck1: 'neck', head01: 'head',
   leftclavicle: 'leftshoulder', rightclavicle: 'rightshoulder',
   leftupperarm: 'leftarm', rightupperarm: 'rightarm',
   leftlowerarm: 'leftforearm', rightlowerarm: 'rightforearm',
@@ -404,8 +405,21 @@ export const boneKey = (n) => {
   else if (/^l[._-]/.test(s)) s = 'left' + s.slice(2);
   else if (/^r[._-]/.test(s)) s = 'right' + s.slice(2);
   s = s.replace(/[^a-z0-9]/g, '');
-  return CANON_BONES[s] || s;
+  if (CANON_BONES[s]) return CANON_BONES[s];
+  // dedos estilo Unreal/Blender («index_01_l», «thumb.02.R») → como Mixamo («LeftHandIndex1»)
+  const fg = /^(left|right)(?:hand)?(thumb|index|middle|ring|pinky)0?([1-4])$/.exec(s);
+  if (fg) return `${fg[1]}hand${fg[2]}${fg[3]}`;
+  return s;
 };
+
+// Nombres de huesos de Mixamo: al importar, los esqueletos humanos se renombran así para que cualquier animación encaje
+const MIXAMO_BASE = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'HeadTop_End'];
+const MIXAMO_SIDE = ['Shoulder', 'Arm', 'ForeArm', 'Hand', 'UpLeg', 'Leg', 'Foot', 'ToeBase', 'Toe_End',
+  ...['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'].flatMap((f) => [1, 2, 3, 4].map((n) => `Hand${f}${n}`))];
+export const MIXAMO_BONES = [...MIXAMO_BASE, ...['Left', 'Right'].flatMap((sd) => MIXAMO_SIDE.map((b) => sd + b))];
+const MIXAMO_BY_KEY = new Map(MIXAMO_BONES.map((n) => [boneKey('mixamorig' + n), n]));
+// nombre Mixamo para un hueso («thigh_l» → «LeftUpLeg»), o null si no es un hueso humano conocido
+export const mixamoName = (n) => MIXAMO_BY_KEY.get(boneKey(n)) || null;
 
 export function retargetClip(clip, template) {
   const nodes = new Map();
@@ -625,7 +639,13 @@ class ModelCacheClass extends Emitter {
 
   invalidateFile(assetId) { this.files.delete(assetId); }
 
-  signature(model) { return JSON.stringify([model.assetId, model.height, model.scale, model.scaleXYZ, model.inPlace, model.kind, model.anims, model.animLoops, model.retarget, model.mirror, model.animFiles.map((a) => a.assetId), model.files?.map((f) => f.assetId), model.handRot, model.handOffset, model.combo, model.animDirs, model.upFix]); }
+  // Biblioteca de animaciones del proyecto: todos los personajes pueden usarlas sin importarlas
+  setLibrary(list) {
+    this.library = (list || []).filter((a) => a?.assetId);
+    this.libSig = this.library.map((a) => `${a.id}:${a.assetId}:${a.index}`).join(',');
+  }
+
+  signature(model) { return JSON.stringify([this.libSig || '', model.assetId, model.height, model.scale, model.scaleXYZ, model.inPlace, model.kind, model.anims, model.animLoops, model.retarget, model.mirror, model.animFiles.map((a) => a.assetId), model.files?.map((f) => f.assetId), model.handRot, model.handOffset, model.combo, model.animDirs, model.upFix]); }
 
   get(modelId) { return this.prepared.get(modelId) || null; }
 
@@ -692,6 +712,34 @@ class ModelCacheClass extends Emitter {
         return { ...a, clip: m.get(rk) };
       });
       for (const a of fixed) a.match = a.clip.userData?.match ?? 1;
+      // biblioteca compartida: solo para modelos con esqueleto; se adapta a este esqueleto cuando se usa (no antes)
+      let hasBones = false;
+      tpl.traverse((o) => { if (o.isBone) hasBones = true; });
+      if (hasBones && this.library?.length) {
+        const files = new Map();
+        for (const L of this.library) {
+          if (files.has(L.assetId)) continue;
+          try { files.set(L.assetId, await this.loadFile(L.assetId, L.ext, getBuffer, assets)); } catch (e) { console.warn('Biblioteca de animaciones:', L.name, e); files.set(L.assetId, null); }
+        }
+        for (const L of this.library) {
+          const f = files.get(L.assetId), raw = f?.clips?.[L.index ?? 0];
+          if (!raw) continue;
+          let done = null;
+          const get = () => {
+            if (!done) {
+              let m = RETARGETED.get(raw);
+              if (!m) RETARGETED.set(raw, (m = new Map()));
+              if (!m.has(rk)) m.set(rk, fix(raw, f.scene));
+              done = m.get(rk);
+            }
+            return done;
+          };
+          const e = { key: 'lib:' + L.id, name: '🎞 ' + L.name, file: L.name, lib: true, src: f.scene };
+          Object.defineProperty(e, 'clip', { get, enumerable: true });
+          Object.defineProperty(e, 'match', { get: () => get().userData?.match ?? 1, enumerable: true });
+          fixed.push(e);
+        }
+      }
       const fixedBy = Object.fromEntries(fixed.map((a) => [a.key, a]));
       const clips = {};
       // huecos del juego (idle, walk…) y animaciones extra con nombre propio (para self.play('nombre'))
@@ -700,7 +748,8 @@ class ModelCacheClass extends Emitter {
         if (ANIM_SLOTS[slot]) clips[slot] = /_turn$/.test(slot) ? noYawClip(fixedBy[key].clip, tpl) : fixedBy[key].clip;
         else { const c = fixedBy[key].clip.clone(); c.userData = { ...fixedBy[key].clip.userData, loop: !!model.animLoops?.[slot] }; clips[slot] = c; }
       }
-      if (!clips.idle && fixed[0]) clips.idle = fixed[0].clip;
+      const own0 = fixed.find((a) => !a.lib);
+      if (!clips.idle && own0) clips.idle = own0.clip;
       // combos cuerpo a cuerpo: Golpe 1 = attack, luego combo_2, combo_3…
       (model.combo || []).forEach((key, i) => { if (fixedBy[key]) { const c = fixedBy[key].clip.clone(); c.userData = { ...fixedBy[key].clip.userData }; clips['combo_' + (i + 2)] = c; } });
       // animaciones con lado: la del otro lado se crea en espejo
@@ -726,6 +775,7 @@ class ModelCacheClass extends Emitter {
   }
 
   async prepareAll(project, getBuffer) {
+    this.setLibrary(project.animations);
     const ids = new Set();
     const addModel = (ov) => { if (ov?.modelId) ids.add(ov.modelId); };
     for (const c of project.characters || []) if (c.modelId) ids.add(c.modelId);

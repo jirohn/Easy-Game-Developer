@@ -34,7 +34,7 @@ async function encodeWebP(bytes, mime, maxTex, quality) {
 }
 
 // Devuelve { buffer, before, after, textures, resized, notes[] } (o lanza un error con un mensaje claro)
-export async function optimizeGLB(buffer, { maxTex = 2048, onStep = null } = {}) {
+export async function optimizeGLB(buffer, { maxTex = 2048, onStep = null, rename = null } = {}) {
   const step = async (t, p) => { try { await onStep?.(t, p); } catch { /* nada */ } };
   const before = buffer.byteLength;
   const used = glbExtensions(buffer);
@@ -45,6 +45,23 @@ export async function optimizeGLB(buffer, { maxTex = 2048, onStep = null } = {})
   await step('Leyendo el modelo…', 0.1);
   const doc = await io.readBinary(new Uint8Array(buffer));
   const notes = [];
+
+  // huesos con nombres de Mixamo (los esqueletos humanos): así cualquier animación encaja directamente
+  let renamed = 0;
+  if (rename) {
+    const used = new Set();
+    for (const skin of doc.getRoot().listSkins()) {
+      const joints = skin.listJoints();
+      const plan = joints.map((j) => rename(j.getName()));
+      if (plan.filter(Boolean).length < 8) continue;                 // no parece un humano: se deja como está
+      joints.forEach((j, k) => {
+        const n = plan[k];
+        if (!n || used.has(n)) return;
+        used.add(n);
+        if (j.getName() !== 'mixamorig' + n) { j.setName('mixamorig' + n); renamed++; }
+      });
+    }
+  }
 
   await step('Quitando datos repetidos y sin usar…', 0.2);
   await doc.transform(dedup(), prune(), resample());
@@ -82,5 +99,5 @@ export async function optimizeGLB(buffer, { maxTex = 2048, onStep = null } = {})
   const out = await io.writeBinary(doc);
   const after = out.byteLength;
   if (after >= before * 0.97) notes.push('El modelo ya estaba bastante optimizado.');
-  return { buffer: out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength), before, after, textures: converted, resized, notes };
+  return { buffer: out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength), before, after, textures: converted, resized, renamed, notes };
 }

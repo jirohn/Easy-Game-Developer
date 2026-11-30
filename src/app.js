@@ -19,6 +19,8 @@ import { renderIcon, renderSplash } from './engine/UISystem.js';
 import { loadGraphics, getGraphics, onGraphicsChange, openGraphicsPanel, setFullscreen } from './engine/Graphics.js';
 import { syncProject, syncModels, syncModel, Gallery, galleryAuto } from './engine/Gallery.js';
 import { openGalleryDialog } from './ui/GalleryDialog.js';
+import { openAnimLibrary } from './ui/AnimLibraryDialog.js';
+import { addAnimFile } from './engine/AnimLibrary.js';
 import { withLoading, withBadge, modelLoadingBadge } from './ui/Loading.js';
 import { ModelCache } from './engine/ModelSystem.js';
 import { AssetStore, toBase64 } from './engine/AssetStore.js';
@@ -117,6 +119,19 @@ class App {
     ModelCache.on('ready', () => { if (!this.playing && this.current?.active && !['models', 'scripts', 'audio', 'agent', 'story'].includes(this.currentName)) { this.current.lastRev = -1; this.current.refresh?.(); this.current.renderPanels?.(); } });
     ModelCache.on('error', (m, e) => this.log(`No se pudo cargar el modelo «${m.name}»: ${e.message}`, 'error'));
     this.loadModels();
+    // 🧍 Mixamo dentro de EGD: lo que se descarga entra en la biblioteca de animaciones
+    window.egd?.mixamo?.onFile?.(async ({ name, data }) => {
+      try {
+        const buf = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+        const added = await addAnimFile(this, { name, buffer: buf, source: 'mixamo' });
+        ModelCache.setLibrary(this.project.animations);
+        for (const m of this.project.models || []) ModelCache.invalidate(m.id);
+        this.commit('Animación de Mixamo');
+        this.loadModels();
+        this.toast(`🧍 Mixamo: «${added.map((a) => a.name).join('», «')}» en la biblioteca de animaciones`);
+        window.dispatchEvent(new Event('egd-anim-added'));
+      } catch (e) { this.toast('Mixamo: ' + e.message); }
+    });
     window.egd?.launcher?.onChoice?.((choice) => (choice?.fromFile ? this.applyProjectChoice({ file: choice.file }) : this.applyLauncherChoice(choice)));
     // doble clic en un .egdg con EGD ya abierto
     window.egd?.onOpenPath?.((file) => this.applyProjectChoice({ file }));
@@ -265,6 +280,8 @@ class App {
 
   // Alias de compatibilidad con versiones antiguas que escribían el nombre mal.
   invaledateModels() { this.invalidateModels(); }
+
+  openAnimLibrary(model = null) { openAnimLibrary(this, model); }
 
   loadModels() {
     ModelCache.prepareAll(this.project, this.getBuffer).catch(() => {});

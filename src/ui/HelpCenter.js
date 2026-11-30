@@ -52,7 +52,7 @@ export const ARTICLES = [
   { id: 'ed-models', group: 'Editores', icon: '📦', title: 'Modelos 3D', tab: 'models',
     intro: 'Importa modelos 3D (GLB, FBX, OBJ, ZIP) o búscalos en bibliotecas gratuitas. Aquí también se les ponen huesos y animaciones.',
     steps: ['Importa el archivo o búscalo en la biblioteca.', 'Ajusta tamaño y orientación.', 'Para animarlo: pestaña «Huesos» → coloca los puntos → Generar esqueleto, y luego añade animaciones de Mixamo.', '«Zonas dinámicas» hace que la ropa y el pelo se muevan como tela.'],
-    tips: ['Guarda un modelo con todos sus ajustes como <b>.egdo</b> para usarlo en otros proyectos.'] },
+    tips: ['Guarda un modelo con todos sus ajustes como <b>.egdo</b> para usarlo en otros proyectos.', 'Al importar, el modelo se guarda como GLB optimizado (el formato que mejor maneja el motor) y los huesos de los personajes toman los nombres de Mixamo, para que cualquier animación encaje.', '🎞 Biblioteca de animaciones: animaciones que pueden usar todos tus personajes. Arrastra FBX (por ejemplo de Mixamo), descarga packs gratis o abre Mixamo dentro de EGD: lo que descargues entra solo. Cada una se ve en GIF.', '🧍 Exportar para Mixamo: un ZIP con el modelo y sus texturas para subirlo a mixamo.com y que le ponga huesos y animaciones.'] },
   { id: 'ed-scripts', group: 'Editores', icon: '⚡', title: 'Micro-códigos', tab: 'scripts',
     intro: 'Pequeños comportamientos para los objetos: «al tocarlo», «cada segundo», «al pulsar E»… No hace falta saber programar: hay plantillas.',
     steps: ['Elige una plantilla (moneda, puerta, trampa, plataforma que se mueve…).', 'Cambia sus valores en los campos de la derecha.', 'Asígnalo a un objeto desde la Escena (Inspector → Micro-códigos).'],

@@ -10,7 +10,7 @@ import { buildRig } from '../engine/Rigs.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { ModelCache, instantiateModel, previewClip, newModel, extOf, MODEL_EXTS, GLTF_SIDECAR_EXTS, guessUpright, ANIM_SLOTS, ANIM_GROUPS, DIR_SLOTS, MAX_COMBO, modelMaterials, TEX_SLOTS, hasPbrVersion } from '../engine/ModelSystem.js';
+import { ModelCache, instantiateModel, previewClip, newModel, extOf, MODEL_EXTS, GLTF_SIDECAR_EXTS, guessUpright, ANIM_SLOTS, ANIM_GROUPS, DIR_SLOTS, MAX_COMBO, modelMaterials, TEX_SLOTS, hasPbrVersion, mixamoName } from '../engine/ModelSystem.js';
 import { AssetStore } from '../engine/AssetStore.js';
 import { buildItem } from '../engine/ItemBuilder.js';
 import { createCharacter, createEntity } from '../engine/ProjectData.js';
@@ -70,7 +70,7 @@ export async function importAnimFiles(app, m, files) {
     ModelCache.invalidate(m.id);
     await L.step('Aplicando…', 0.85);
     await ModelCache.prepare(m, (id, meta) => AssetStore.get(id, meta || P.assets?.[id]), P.assets);
-    const bad = data.allClips.filter((c) => c.match < 0.5 && m.animFiles.some((f) => c.key.startsWith(f.assetId)));
+    const bad = data.allClips.filter((c) => !c.lib && m.animFiles.some((f) => c.key.startsWith(f.assetId)) && c.match < 0.5);
     if (bad.length) app.toast(`⚠ ${bad.length} animación(es) no encajan con el esqueleto de «${m.name}»`, 5);
     });
   } catch (e) { app.log('Animaciones: ' + e.message, 'error'); }
@@ -127,7 +127,7 @@ export function animationsSection(app, m, data, h) {
     row('', check(!!m.mirror, (v) => { m.mirror = v; h.changed('Espejo de huesos'); }, '↔ Mirror (huesos en espejo: izquierda/derecha invertida)'), 'small'),
     hint('Si las animaciones FBX se ven retorcidas o no se mueven en un modelo GLB (pasado por Blender u otro programa), usa «Corregir pose de reposo». 🔧 = animación adaptada a la pose del modelo. Marca «Mirror» si el esqueleto del modelo trae los lados invertidos.'));
   if (!data) { sec.append(hint('Cargando…')); return sec; }
-  const label = (c) => `${c.name}${c.clip.userData?.pose ? ' 🔧' : ''}${c.match < 0.5 ? ' ⚠' : ''}`;
+  const label = (c) => (c.lib ? c.name : `${c.name}${c.clip.userData?.pose ? ' 🔧' : ''}${c.match < 0.5 ? ' ⚠' : ''}`);
   const opts = [['', '— ninguna —'], ...data.allClips.map((c) => [c.key, label(c)])];
   const play = (key) => { const c = data.allClips.find((x) => x.key === key); if (c) h.preview(c); };
   sec.append(el('div', { class: 'section-title', style: { marginTop: '8px' } }, 'Animaciones del juego'),
@@ -191,12 +191,16 @@ export function animationsSection(app, m, data, h) {
   }, 'small')), hint("Úsalas desde un micro-código: self.play('bailar') o self.playOnce('saludar'). 🔁 = se repite en bucle."));
   // todas las animaciones
   const list = el('div', { class: 'list', style: { maxHeight: '180px', marginTop: '8px' } });
+  const libN = data.allClips.filter((c) => c.lib).length;
   for (const c of data.allClips) {
+    if (c.lib) continue;   // las de la biblioteca se ven en 🎞 Biblioteca (con su GIF)
     list.append(listItem(`${label(c)} · ${c.clip.duration.toFixed(1)} s`, { icon: '▶', active: c.key === h.previewKey, onClick: () => h.preview(c),
       extra: c.match < 0.5 ? el('span', { class: 'tag', title: 'Los huesos de esta animación no coinciden con los del modelo' }, Math.round(c.match * 100) + '%') : null }));
   }
   sec.append(el('div', { class: 'hint' }, 'Todas (toca para verla):'), list);
-  if (data.allClips.some((c) => c.match < 0.5)) sec.append(hint('⚠ = la animación es de otro esqueleto y no encaja bien. Las de Mixamo funcionan entre personajes de Mixamo; las de otros programas necesitan el mismo esqueleto.'));
+  if (libN) sec.append(row('', button(`🎞 Biblioteca de animaciones (${libN})`, () => app.openAnimLibrary?.(m), 'small', 'Todas las animaciones compartidas del proyecto, con vista previa'), hint('Aparecen con 🎞 en las listas de arriba: elígelas como cualquier otra.')));
+  else sec.append(row('', button('🎞 Biblioteca de animaciones', () => app.openAnimLibrary?.(m), 'small', 'Añade animaciones que pueden usar todos tus personajes')));
+  if (data.allClips.some((c) => !c.lib && c.match < 0.5)) sec.append(hint('⚠ = la animación es de otro esqueleto y no encaja bien. Las de Mixamo funcionan entre personajes de Mixamo; las de otros programas necesitan el mismo esqueleto.'));
   if (m.animFiles.length) {
     sec.append(el('div', { class: 'hint' }, 'Archivos de animación:'));
     m.animFiles.forEach((f, i) => sec.append(row(f.name, button('✕', () => {
@@ -570,6 +574,18 @@ export class ModelEditor {
   // files: archivos que acompañan al modelo (.bin y texturas de un .gltf), si se eligieron varios.
   async importBuffer({ name, ext, buffer, files = [] }, L = null) {
     if (!MODEL_EXTS.includes(ext)) throw new Error('Formato no soportado: usa FBX, GLB, GLTF, OBJ o un ZIP con el modelo y sus texturas');
+    // se guarda como GLB optimizado (más rápido y menos memoria) con los huesos con nombres de Mixamo
+    let conv = null;
+    if (ext !== 'gltf') {
+      try {
+        const { importAsGLB } = await import('../engine/ModelImport.js');
+        conv = await importAsGLB(buffer, ext, { onStep: (t, p) => L?.step(t, 0.15 + p * 0.3) });
+      } catch (e) { this.app.log(`No se pudo pasar «${name}» a GLB (se usa el archivo original): ${e.message}`, 'warn'); }
+    }
+    if (conv) {
+      buffer = conv.buffer; ext = 'glb'; name = String(name).replace(/\.[^.]+$/, '') + '.glb';
+      this.app.log(`«${name}» guardado como GLB optimizado: ${fmtSize(conv.before)} → ${fmtSize(conv.after)}${conv.renamed ? ` · ${conv.renamed} huesos con nombre de Mixamo` : ''}`);
+    }
     const a = await this.readBuffer(name, ext, buffer);
     const ids = [a.id];
     let m = null;
@@ -627,7 +643,10 @@ export class ModelEditor {
   // ⚡ Optimizar: archivo más pequeño (texturas WebP y más pequeñas, geometría comprimida, animaciones sin claves repetidas)
   optimizeSection(m, meta) {
     if ((m.ext || '').toLowerCase() !== 'glb') {
-      return section('⚡ Optimizar', hint('Solo para modelos GLB. Los FBX/OBJ se comprimen igual al compilar el juego si antes pasan a GLB (por ejemplo al generar huesos).'));
+      if (!['fbx', 'obj', 'zip'].includes((m.ext || '').toLowerCase())) return section('⚡ Optimizar', hint('Este formato (.gltf con archivos aparte) se queda como está.'));
+      return section('⚡ Optimizar',
+        hint(`Este modelo está en ${String(m.ext).toUpperCase()}. Pásalo a GLB optimizado: carga más rápido, gasta menos memoria y sus huesos toman los nombres de Mixamo. Sus animaciones y ajustes se conservan.`),
+        el('div', { class: 'btn-row' }, button('⚡ Convertir a GLB optimizado', () => this.convertModel(m), 'primary')));
     }
     this._optMax ??= 2048;
     return section('⚡ Optimizar',
@@ -637,13 +656,38 @@ export class ModelEditor {
       el('div', { class: 'btn-row' }, button('⚡ Optimizar modelo', () => this.optimizeModel(m), 'primary', 'Comprime texturas y geometría. Se puede deshacer con Ctrl+Z mientras no cierres el proyecto')));
   }
 
+  // FBX/OBJ/ZIP ya importado → GLB optimizado, conservando las animaciones asignadas
+  async convertModel(m) {
+    await withLoading('Convirtiendo ' + m.name, async (L) => {
+      const old = m.assetId;
+      const buf = await this.app.getBuffer(old);
+      const { importAsGLB } = await import('../engine/ModelImport.js');
+      let r;
+      try { r = await importAsGLB(buf, (m.ext || '').toLowerCase(), { onStep: (t, p) => L.step(t, p * 0.85) }); } catch (e) { this.app.toast('No se pudo convertir: ' + e.message); return; }
+      if (!r) { this.app.toast('Este modelo no se puede convertir'); return; }
+      await this.replaceModelBuffer(m, r.buffer, L);
+      // las animaciones del propio archivo se llamaban «archivo#n»: se pasan al archivo nuevo
+      const swap = (k) => (typeof k === 'string' && k.startsWith(old + '#') ? m.assetId + k.slice(old.length) : k);
+      for (const k of Object.keys(m.anims || {})) m.anims[k] = swap(m.anims[k]);
+      if (m.combo) m.combo = m.combo.map(swap);
+      const { assets, ...rest } = this.project;
+      if (!JSON.stringify(rest).includes(old)) delete this.project.assets[old];
+      ModelCache.invalidate(m.id);
+      this.app.commit('Convertir a GLB');
+      this.app.toast(`Convertido a GLB: ${fmtSize(r.before)} → ${fmtSize(r.after)}${r.renamed ? ` · ${r.renamed} huesos con nombre de Mixamo` : ''}`);
+      this.previewKey = null;
+      await this.buildPreview?.();
+      this.renderRight?.();
+    });
+  }
+
   async optimizeModel(m) {
     await withLoading('Optimizando ' + m.name, async (L) => {
       const old = m.assetId;
       const buf = await this.app.getBuffer(old);
       const { optimizeGLB } = await import('../engine/ModelOptimizer.js');
       let r;
-      try { r = await optimizeGLB(buf, { maxTex: this._optMax, onStep: (t, p) => L.step(t, p * 0.85) }); } catch (e) { this.app.toast('No se pudo optimizar: ' + e.message); return; }
+      try { r = await optimizeGLB(buf, { maxTex: this._optMax, rename: mixamoName, onStep: (t, p) => L.step(t, p * 0.85) }); } catch (e) { this.app.toast('No se pudo optimizar: ' + e.message); return; }
       if (r.after >= r.before * 0.97) { this.app.toast('Este modelo ya estaba optimizado'); return; }
       await this.replaceModelBuffer(m, r.buffer, L);
       // el archivo anterior deja de guardarse si ya nada lo usa (sigue en memoria por si se deshace con Ctrl+Z)
@@ -700,6 +744,20 @@ export class ModelEditor {
       await L.step('Listo', 1);
     });
     this.refresh();
+  }
+
+  // ZIP (OBJ + MTL + texturas) para subir a Mixamo
+  async exportForMixamo(m = this.model) {
+    if (!m) return;
+    try {
+      const data = await ModelCache.prepare(m, this.app.getBuffer, this.project.assets);
+      const { mixamoZip } = await import('../engine/MixamoExport.js');
+      const bytes = await mixamoZip(data.template, m.name);
+      const a = el('a', { href: URL.createObjectURL(new Blob([bytes], { type: 'application/zip' })), download: safeFile(m.name) + '-mixamo.zip' });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      this.app.toast(`«${m.name}» listo para Mixamo (${fmtSize(bytes.byteLength)}): súbelo en mixamo.com → Upload Character`);
+    } catch (e) { this.app.log('No se pudo exportar para Mixamo: ' + e.message, 'error'); this.app.toast('No se pudo exportar: ' + e.message); }
   }
 
   async exportEgdoFile(m = this.model) {
@@ -889,7 +947,8 @@ export class ModelEditor {
       button('📁 Importar carpeta GLTF (.gltf + .bin + texturas)', () => this.gltfDirInput.click(), 'block'),
       hint('Con GLTF, elige el .gltf y su .bin/texturas a la vez (o importa la carpeta). Un ZIP con todo también funciona.'),
       button('🌐 Descargar modelos gratis', () => openModelDownloadDialog(this.app), 'block'),
-      button('🖼 Galería de modelos', () => openModelLibraryDialog(this.app), 'block')));
+      button('🖼 Galería de modelos', () => openModelLibraryDialog(this.app), 'block'),
+      button(`🎞 Biblioteca de animaciones (${(this.project.animations || []).length})`, () => this.app.openAnimLibrary(this.model), 'block', 'Animaciones compartidas por todos los personajes, con vista previa')));
     L.append(section('Cómo usar Mixamo', help("**Cómo usar Mixamo**\nGuía rápida para importar y usar personajes/animaciones de Mixamo.\n\n**Flujo típico**\n1. Descarga el personaje o animación desde Mixamo.\n2. Impórtalo en el proyecto.\n3. Ajusta escala, materiales y asigna animaciones.\n\n**Consejo**\nMantén una convención de nombres para clips (Idle, Walk, Run) para facilitar su uso en personajes.", "assets/hints/model-mixamo.gif"),
       el('ol', { class: 'hint', style: { paddingLeft: '18px', margin: '4px 0' } },
         el('li', {}, 'Entra en mixamo.com (gratis con cuenta de Adobe) y elige un personaje o sube el tuyo.'),
@@ -942,6 +1001,7 @@ export class ModelEditor {
           button('📍 Colocar en la escena', () => this.placeInScene()),
           button('💾 Guardar modelo', () => this.saveModel(m), 'primary', 'Guarda atributos, zonas dinámicas y texturas de este modelo'),
           button('📦 Exportar .egdo', () => this.exportEgdoFile(m), '', 'Objeto EGD: el modelo con sus telas, animaciones y ajustes en un solo archivo para llevarlo a otro proyecto'),
+          button('🧍 Exportar para Mixamo', () => this.exportForMixamo(m), '', 'ZIP con el modelo (OBJ + texturas) en pose de reposo: súbelo a mixamo.com para ponerle huesos y animarlo'),
           button('Borrar', () => this.deleteModel(), 'danger'))),
         this.optimizeSection(m, meta));
     } else if (tab === 'scale') {

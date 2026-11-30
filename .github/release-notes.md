@@ -6,6 +6,23 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 📦 **Los modelos se guardan en GLB optimizado al importarlos**, el formato que mejor maneja el motor:
+  - Los FBX, OBJ y ZIP se convierten, y los GLB se optimizan. En las pruebas: 59,7 MB → 14,6 MB y 1,6 MB → 150 KB.
+  - Los materiales clásicos pasan a PBR.
+  - Los modelos que ya tenías en FBX tienen el botón «⚡ Convertir a GLB optimizado».
+- 🦴 **Huesos con nombres de Mixamo**:
+  - Los esqueletos humanos (Unreal, Blender, Unity…) se renombran como los de Mixamo al importar.
+  - Ahora también se reconocen el cuello y los dedos, así que las animaciones encajan entre personajes distintos.
+- 🎞 **Biblioteca de animaciones** (🧍 Modelos → «🎞 Biblioteca de animaciones»):
+  - Las animaciones se importan una vez y las pueden usar todos los personajes. Aparecen con 🎞 en sus listas y se adaptan solas a cada esqueleto.
+  - Cada una tiene su vista previa en GIF, y también se guardan en la galería de la app.
+  - **Se llenan de tres formas**:
+    - Arrastrando archivos FBX, GLB o ZIP.
+    - Con **🎁 Packs gratis**: las dos Universal Animation Library de Quaternius, con 84 animaciones CC0 en total (andar, correr, combate, espada, escudo, zombi, granja…).
+    - Con **🧍 Abrir Mixamo** (versión de escritorio): entras con tu cuenta y lo que descargues entra solo en la biblioteca.
+- 🧍 **Exportar para Mixamo**: un ZIP con el modelo (OBJ + texturas) listo para subirlo a mixamo.com y que le ponga huesos y animaciones.
+
+### Anteriores (v0.1.35)
 - 🧱 **Arreglo: los muros ya no asoman entre las baldosas del suelo o del techo**:
   - En edificios con pintura (calcomanías) en los muros, el recorte de suelos y muros fallaba entero y no se aplicaba nada. Ahora la pintura no lo impide.
   - Los muros interiores bajo un techo sin nada encima se cortan por debajo de la cara del suelo.

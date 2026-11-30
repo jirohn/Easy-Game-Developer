@@ -186,6 +186,41 @@ app.whenReady().then(async () => {
   if (splash && !splash.isDestroyed()) splash.close();
   if (!main.isDestroyed()) { main.show(); main.focus(); }
 });
+// ---------- 🧍 Mixamo dentro de EGD ----------
+// Se abre mixamo.com con la cuenta de Adobe del usuario (sesión aparte, se recuerda). Lo que descargue
+// (FBX o ZIP) se pasa a la ventana principal, que lo añade a la biblioteca de animaciones del proyecto.
+let mixamoWin = null;
+ipcMain.handle('mixamo:open', async () => {
+  if (mixamoWin && !mixamoWin.isDestroyed()) { mixamoWin.show(); mixamoWin.focus(); return true; }
+  mixamoWin = new BrowserWindow({
+    width: 1300, height: 860, title: 'Mixamo — Easy Game Developer', autoHideMenuBar: true,
+    icon: path.join(__dirname, 'src', 'assets', 'egd-icon.png'),
+    webPreferences: { partition: 'persist:mixamo', contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  const ses = mixamoWin.webContents.session;
+  if (!ses.egdHooked) {
+    ses.egdHooked = true;
+    ses.on('will-download', (_e, item) => {
+      const name = item.getFilename() || 'mixamo.fbx';
+      const tmp = path.join(app.getPath('temp'), `egd-mixamo-${Date.now()}-${name}`);
+      item.setSavePath(tmp);
+      item.once('done', (_ev, state) => {
+        if (state !== 'completed') return;
+        try {
+          const data = fs.readFileSync(tmp);
+          if (win && !win.isDestroyed()) win.webContents.send('mixamo:file', { name, data });
+          fs.unlink(tmp, () => {});
+        } catch (err) { console.warn('Mixamo:', err); }
+      });
+    });
+  }
+  // el inicio de sesión de Adobe abre ventanas propias: se permiten (misma sesión)
+  mixamoWin.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { partition: 'persist:mixamo', sandbox: true } } }));
+  mixamoWin.on('closed', () => { mixamoWin = null; });
+  await mixamoWin.loadURL('https://www.mixamo.com/').catch(() => {});
+  return true;
+});
+
 // ---------- Actualizaciones ----------
 const updater = require('./updater').setup(() => win);
 ipcMain.handle('update:prepare', async () => { updating = true; return true; });

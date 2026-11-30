@@ -214,6 +214,7 @@ export function migrateProject(p) {
   if (!p.world || !Array.isArray(p.world.tiles)) throw new Error('El proyecto no contiene un mapa válido');
   p.format = PROJECT_FORMAT;
   p.version ??= 1;
+  p.animations ??= [];   // 🎞 biblioteca de animaciones compartida por todos los personajes
   p.name ??= 'Mi juego';
   migrateWorld(p.world);
   p.entities ??= [];

@@ -23,7 +23,7 @@ export function openGalleryDialog(app, { kind = 'all' } = {}) {
 
   const inProject = (x) => {
     const id = x.gid.split(':').slice(1).join(':');
-    const col = { character: 'characters', model: 'models', item: 'items', script: 'scripts', sound: 'sounds' }[x.kind];
+    const col = { character: 'characters', model: 'models', item: 'items', script: 'scripts', sound: 'sounds', anim: 'animations' }[x.kind];
     return col ? (app.project[col] || []).some((o) => o.id === id) : false;
   };
 
@@ -58,7 +58,7 @@ export function openGalleryDialog(app, { kind = 'all' } = {}) {
         await withBadge('Quitando de la galería…', () => Gallery.remove(x.gid)); await reload();
       }, 'small danger', 'Quitar de la galería');
       grid.append(el('div', { class: 'gal-card' },
-        el('div', { class: 'gal-icon' }, K.icon),
+        el('div', { class: 'gal-icon' }, x.thumb ? el('img', { src: x.thumb, alt: '' }) : K.icon),
         el('div', { class: 'gal-info' },
           el('b', {}, x.name),
           el('span', {}, `${K.one}${x.from ? ' · de «' + x.from + '»' : ''}`),

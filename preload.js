@@ -56,6 +56,11 @@ contextBridge.exposeInMainWorld('egd', {
   },
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),
   onOpenPath: (cb) => { const fn = (_e, file) => cb(file); ipcRenderer.on('project:open-path', fn); return () => ipcRenderer.removeListener('project:open-path', fn); },
+  // 🧍 Mixamo dentro de EGD (sesión propia del usuario): las descargas llegan a la biblioteca de animaciones
+  mixamo: {
+    open: () => ipcRenderer.invoke('mixamo:open'),
+    onFile: (cb) => { const fn = (_e, f) => cb(f); ipcRenderer.on('mixamo:file', fn); return () => ipcRenderer.removeListener('mixamo:file', fn); },
+  },
   launcher: {
     choose: (choice) => ipcRenderer.invoke('launcher:choose', choice),
     consume: () => ipcRenderer.invoke('launcher:consume'),
