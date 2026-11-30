@@ -6,6 +6,16 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🧱 **Esquinas de muros limpias**: cuando dos muros hacen esquina o se cruzan, el último colocado recorta a los demás como un cutter.
+  - En una esquina en L, además se alarga lo justo para cerrar el hueco de fuera.
+  - Si choca en medio de otro muro (forma de T), termina contra su cara.
+  - Ya no hay trozos montados ni parpadeos.
+- ✂ **Piezas partidas en 4, como en Fortnite**: en el Inspector, los suelos, muros (también con puerta o ventana), muros bajos y tejados tienen una cuadrícula de 2×2. Pulsa un trozo para quitarlo o volver a ponerlo.
+  - Hay atajos para quedarte con una mitad.
+  - Sirve para hacer muros a media altura, cuartos de muro o huecos de escalera en suelos y tejados. Lo que queda sigue encajando en la rejilla.
+  - En los tejados, la parte quitada ya no se pisa.
+
+### Anteriores (v0.1.32)
 - 📦 **Modelos comprimidos**: ahora se abren los GLB comprimidos con Draco, meshopt y KTX2 (muy comunes en Sketchfab y Blender). Antes no cargaban.
 - 🖼 **Tamaño máximo de texturas** (🖥 Gráficos, según la calidad: 512 · 1024 · 2048 · 4096 px). En la prueba, un personaje con texturas de 4096 px pasó de **1037 MB a 434 MB** de memoria gráfica con 2048 px. En móvil es la diferencia entre ir o cerrarse.
 - ⚡ **Optimizar modelo** (🧍 Modelos → Modelo, solo GLB): texturas a WebP (y más pequeñas si quieres), geometría comprimida sin pérdida y animaciones sin claves repetidas.

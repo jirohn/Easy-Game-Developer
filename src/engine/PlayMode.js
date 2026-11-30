@@ -1459,7 +1459,7 @@ export class PlayMode {
       const dx = x - h.position.x, dz = z - h.position.z, sc = Math.max(h.scale.x, h.scale.z);
       if (dx * dx + dz * dz > 9 * sc * sc) continue;
       const th = h.object.rotation.y, c = Math.cos(th), s = Math.sin(th);
-      const r = pieceSurface(h.object.userData.surface, dx * c - dz * s, dx * s + dz * c, h.scale.x, h.scale.z);
+      const r = pieceSurface(h.object.userData.surface, dx * c - dz * s, dx * s + dz * c, h.scale.x, h.scale.z, h.object.userData.cells);
       if (r) out.push({ y: h.position.y + r.h * h.scale.y, bottom: h.position.y + r.bottom * h.scale.y, handle: h });
     }
     return out;

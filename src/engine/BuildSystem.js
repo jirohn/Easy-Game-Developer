@@ -52,6 +52,7 @@ export function buildPieceObject(ent, { ghost = false, project = null } = {}) {
     // La pieza colocada guarda qué variante usa; si no hay ninguna se dibuja la base.
     const obj = buildPartObject(resolvePart(part, ent.variant), { editor: false, materialId: ent.material || part.material });
     obj.userData.buildPiece = ent.piece;
+    applyQuarters(obj, ent);
     if (['stairs', 'switchback', 'roof', 'pyramid'].includes(part.id)) obj.userData.surface = part.id;
     if (ghost) {
       obj.traverse((o) => {
@@ -147,6 +148,7 @@ export function buildPieceObject(ent, { ghost = false, project = null } = {}) {
 
   if (['stairs', 'switchback', 'roof', 'pyramid'].includes(ent.piece)) g.userData.surface = ent.piece;
   g.userData.buildPiece = ent.piece;
+  applyQuarters(g, ent);
   if (ghost) {
     g.traverse((o) => {
       if (o.isMesh) {
@@ -158,10 +160,74 @@ export function buildPieceObject(ent, { ghost = false, project = null } = {}) {
   return g;
 }
 
+// ---------- Piezas partidas en 4 (como en Fortnite) ----------
+// Suelos, muros, muros bajos y tejados se dividen en 2×2 trozos y se puede quitar cualquiera:
+// quitar los dos de arriba de un muro = muro a media altura; quitar además uno de abajo = un cuarto de muro.
+// ent.cells = [abajo-izq, abajo-der, arriba-izq, arriba-der] (en suelos/tejados «abajo» es −Z y «arriba» +Z).
+export const SPLIT_PIECES = { floor: 'xz', roof: 'xz', wall: 'xy', wallDoor: 'xy', wallWindow: 'xy', halfWall: 'xy' };
+export const splittable = (ent) => !!SPLIT_PIECES[ent?.piece];
+export const fullCells = (cells) => !cells || cells.every(Boolean);
+
+// Rectángulos (en trozos) que cubren los trozos que quedan, con los menos cortes posibles
+function cellRects(cells) {
+  const used = [false, false, false, false], rects = [];
+  for (const b of [0, 1]) if (cells[b * 2] && cells[b * 2 + 1]) { rects.push({ a: [0, 1], b: [b, b] }); used[b * 2] = used[b * 2 + 1] = true; }
+  for (const a of [0, 1]) if (cells[a] && cells[a + 2] && !used[a] && !used[a + 2]) { rects.push({ a: [a, a], b: [0, 1] }); used[a] = used[a + 2] = true; }
+  for (let q = 0; q < 4; q++) if (cells[q] && !used[q]) rects.push({ a: [q % 2, q % 2], b: [q >> 1, q >> 1] });
+  return rects;
+}
+
+const _q = new THREE.Vector3(), _qm = new THREE.Matrix4(), _qi = new THREE.Matrix4();
+function applyQuarters(root, ent) {
+  const axes = SPLIT_PIECES[ent.piece];
+  const cells = ent.cells;
+  if (!axes || fullCells(cells)) return;
+  root.userData.cells = cells.slice(0, 4).map(Boolean);
+  root.updateMatrixWorld(true);
+  const meshes = [];
+  root.traverse((o) => { if (o.isMesh && o.geometry?.attributes?.position) meshes.push(o); });
+  // caja de la pieza en su espacio local
+  const box = new THREE.Box3(), tmp = new THREE.Box3();
+  for (const m of meshes) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); tmp.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld); box.union(tmp); }
+  if (box.isEmpty()) return;
+  const A = axes[0], B = axes[1];
+  const midA = (box.min[A] + box.max[A]) / 2, midB = (box.min[B] + box.max[B]) / 2;
+  const lim = (side, mid) => (side === 0 ? [-Infinity, mid] : [mid, Infinity]);
+  const rects = cellRects(root.userData.cells).map((r) => ({ a: [lim(r.a[0], midA)[0], lim(r.a[1], midA)[1]], b: [lim(r.b[0], midB)[0], lim(r.b[1], midB)[1]] }));
+  for (const m of meshes) {
+    const parent = m.parent;
+    _qm.copy(m.matrixWorld);
+    _qi.copy(_qm).invert();
+    for (const r of rects) {
+      const g = m.geometry.clone();
+      const p = g.attributes.position;
+      let lo = Infinity, hi = -Infinity, lo2 = Infinity, hi2 = -Infinity;
+      for (let i = 0; i < p.count; i++) {
+        _q.fromBufferAttribute(p, i).applyMatrix4(_qm);
+        _q[A] = Math.min(r.a[1], Math.max(r.a[0], _q[A]));
+        _q[B] = Math.min(r.b[1], Math.max(r.b[0], _q[B]));
+        lo = Math.min(lo, _q[A]); hi = Math.max(hi, _q[A]); lo2 = Math.min(lo2, _q[B]); hi2 = Math.max(hi2, _q[B]);
+        _q.applyMatrix4(_qi);
+        p.setXYZ(i, _q.x, _q.y, _q.z);
+      }
+      if (hi - lo < 1e-4 || hi2 - lo2 < 1e-4) { g.dispose(); continue; }   // este trozo de la malla no cae aquí
+      g.computeBoundingBox(); g.computeBoundingSphere();
+      const c = new THREE.Mesh(g, m.material);
+      c.position.copy(m.position); c.quaternion.copy(m.quaternion); c.scale.copy(m.scale);
+      c.castShadow = m.castShadow; c.receiveShadow = m.receiveShadow;
+      c.userData = { ...m.userData };
+      c.name = m.name;
+      parent.add(c);
+    }
+    parent.remove(m);   // (sin dispose: la geometría puede estar compartida)
+  }
+}
+
 // Altura de la superficie transitable de una pieza en coordenadas locales (o null)
-export function pieceSurface(kind, lx, lz, sx = 1, sz = 1) {
+export function pieceSurface(kind, lx, lz, sx = 1, sz = 1, cells = null) {
   lx /= sx; lz /= sz;
   if (Math.abs(lx) > C / 2 || Math.abs(lz) > C / 2) return null;
+  if (cells && !cells[(lx >= 0 ? 1 : 0) + (lz >= 0 ? 2 : 0)]) return null;   // trozo quitado
   switch (kind) {
     case 'stairs': { const h = ((lz + 2) / 4) * H; return { h, bottom: h - 0.35 }; }
     case 'roof': { const h = ((lz + 2) / 4) * R + 0.1; return { h, bottom: h - 0.3 }; }
@@ -307,6 +373,75 @@ function localBox(meshes, inv, target) {
   return target;
 }
 
+// Muros que hacen esquina o se cruzan: el último colocado manda y recorta a los demás (como un cutter).
+// En una esquina en L el muro nuevo además se alarga lo justo para tapar el hueco de fuera.
+// Si el nuevo choca en medio de otro (forma de T), es el nuevo el que se recorta hasta la cara del otro.
+// `walls` va en orden de colocación (el último es el más nuevo).
+function fitWallCorners(walls) {
+  const E = 0.02;
+  const ends = walls.map((w) => ({ min: w.lb.min[w.L], max: w.lb.max[w.L] }));
+  const dir = (w) => new THREE.Vector3(w.L === 'x' ? 1 : 0, 0, w.L === 'z' ? 1 : 0).transformDirection(w.obj.matrixWorld);
+  const boxIn = (w, ref) => localBox(w.meshes, ref.inv, new THREE.Box3());
+  for (let j = 1; j < walls.length; j++) {
+    const N = walls[j];
+    const near = N.world.clone().expandByScalar(0.02);
+    for (let i = 0; i < j; i++) {
+      const O = walls[i];
+      if (!near.intersectsBox(O.world)) continue;
+      // misma altura
+      if (Math.min(N.world.max.y, O.world.max.y) - Math.max(N.world.min.y, O.world.min.y) < 0.05) continue;
+      const nb = boxIn(N, O), ob = O.lb, L = O.L, T = L === 'x' ? 'z' : 'x';
+      const ovL = Math.min(nb.max[L], ob.max[L]) - Math.max(nb.min[L], ob.min[L]);
+      const ovT = Math.min(nb.max[T], ob.max[T]) - Math.max(nb.min[T], ob.min[T]);
+      if (ovL < 0.005 || ovT < 0.005) continue;           // no se tocan de verdad
+      const perp = Math.abs(dir(N).dot(dir(O))) < 0.3;
+      const oc = (ob.min[L] + ob.max[L]) / 2, nc = (nb.min[L] + nb.max[L]) / 2;
+      const atMax = nc > oc && nb.max[L] >= ob.max[L] - E, atMin = nc < oc && nb.min[L] <= ob.min[L] + E;
+      if (atMax || atMin) {
+        // el viejo se recorta hasta la cara del nuevo
+        if (atMax) ends[i].max = Math.min(ends[i].max, nb.min[L]);
+        else ends[i].min = Math.max(ends[i].min, nb.max[L]);
+        // esquina en L: el nuevo se alarga hasta la cara de fuera del viejo
+        if (perp) {
+          const obN = boxIn(O, N), NL = N.L, nbN = N.lb;
+          const c0 = (nbN.min[NL] + nbN.max[NL]) / 2, c1 = (obN.min[NL] + obN.max[NL]) / 2;
+          if (c1 > c0 && obN.max[NL] > nbN.max[NL] - E && obN.min[NL] < nbN.max[NL] + E) ends[j].max = Math.max(ends[j].max, obN.max[NL]);
+          else if (c1 < c0 && obN.min[NL] < nbN.min[NL] + E && obN.max[NL] > nbN.min[NL] - E) ends[j].min = Math.min(ends[j].min, obN.min[NL]);
+        }
+      } else if (perp) {
+        // forma de T: el nuevo termina contra la cara del viejo
+        const obN = boxIn(O, N), NL = N.L, nbN = N.lb;
+        const c0 = (nbN.min[NL] + nbN.max[NL]) / 2, c1 = (obN.min[NL] + obN.max[NL]) / 2;
+        if (c1 > c0 && obN.min[NL] < nbN.max[NL]) ends[j].max = Math.min(ends[j].max, obN.min[NL]);
+        else if (c1 < c0 && obN.max[NL] > nbN.min[NL]) ends[j].min = Math.max(ends[j].min, obN.max[NL]);
+      }
+    }
+  }
+  walls.forEach((w, k) => {
+    const { min, max } = ends[k], L = w.L, o0 = w.lb.min[L], o1 = w.lb.max[L];
+    if (min === o0 && max === o1) return;
+    if (max - min < 0.1) return;                          // se quedaría sin muro: mejor no tocar
+    for (const m of w.meshes) {
+      const orig = m.geometry, g = orig.clone();
+      _m.multiplyMatrices(w.inv, m.matrixWorld);
+      _mi.copy(_m).invert();
+      const pa = g.attributes.position;
+      for (let i = 0; i < pa.count; i++) {
+        _v.fromBufferAttribute(pa, i).applyMatrix4(_m);
+        let x = _v[L];
+        if (max > o1 && x >= o1 - 1e-3) x = max; else if (x > max) x = max;      // alargar o recortar
+        if (min < o0 && x <= o0 + 1e-3) x = min; else if (x < min) x = min;
+        if (x !== _v[L]) { _v[L] = x; _v.applyMatrix4(_mi); pa.setXYZ(i, _v.x, _v.y, _v.z); }
+      }
+      pa.needsUpdate = true;
+      g.computeBoundingBox(); g.computeBoundingSphere();
+      m.userData.egdFitOrig = orig;
+      orig.dispose();
+      m.geometry = g;
+    }
+  });
+}
+
 export function fitFloorsToWalls(objects) {
   const floors = [], walls = [], posts = [];
   for (const obj of objects) {
@@ -323,9 +458,10 @@ export function fitFloorsToWalls(objects) {
     const s = lb.getSize(new THREE.Vector3());
     const world = localBox(meshes, new THREE.Matrix4(), new THREE.Box3());
     if (s.y <= 0.6 && s.x >= 1.5 && s.z >= 1.5) floors.push({ obj, meshes, inv, lb, world });
-    else if (s.y >= 0.8 && Math.min(s.x, s.z) <= 0.8 && Math.max(s.x, s.z) >= 1.5) walls.push({ obj, meshes, world });
+    else if (s.y >= 0.6 && Math.min(s.x, s.z) <= 0.8 && Math.max(s.x, s.z) >= 0.9) walls.push({ obj, meshes, world, inv, lb, L: s.x >= s.z ? 'x' : 'z', idx: walls.length });
     else if (s.y >= 0.8 && Math.max(s.x, s.z) <= 0.8) posts.push({ obj, meshes, world });   // pilares
   }
+  fitWallCorners(walls);
   // Pilares: es el suelo el que corta la punta (un suelo con muescas en las esquinas no merece la pena)
   for (const p of posts) {
     let top = Infinity;

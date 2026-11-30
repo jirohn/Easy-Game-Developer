@@ -15,7 +15,7 @@ import { createEntity, createCharacter, ENTITY_TYPES, syncBuildHealth, newGrip }
 import { gripCurve, gripSample, gripWorld, updateGrips, applyGripIK } from '../engine/GripSystem.js';
 import { buildRig, createAnimator } from '../engine/Rigs.js';
 import { VEHICLE_KINDS, VEHICLE_HELP } from '../engine/VehicleSystem.js';
-import { BUILD_PIECES, BUILD_MATERIALS, PREFABS, snapPiece, MODULE, fitFloorsToWalls } from '../engine/BuildSystem.js';
+import { BUILD_PIECES, BUILD_MATERIALS, PREFABS, snapPiece, MODULE, fitFloorsToWalls, SPLIT_PIECES, splittable } from '../engine/BuildSystem.js';
 import { ANIM_SLOTS, overrideKeyOf, ModelCache } from '../engine/ModelSystem.js';
 import { Physics, physicsOf } from '../engine/Physics.js';
 import { stepDynZones, windVector } from '../engine/DynZones.js';
@@ -652,6 +652,40 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
     this._fitFloors(dt || 0.016);
   }
 
+  // Trozos de una pieza (2×2): se pueden quitar como en Fortnite. Arriba/abajo en muros; +Z/−Z en suelos y tejados.
+  cellsEditor(ent, commit) {
+    const wallLike = SPLIT_PIECES[ent.piece] === 'xy';
+    const cells = () => (ent.cells ? ent.cells.map(Boolean) : [true, true, true, true]);
+    const set = (c, label) => {
+      if (!c.some(Boolean)) return this.app.toast('Tiene que quedar al menos un trozo');
+      if (c.every(Boolean)) delete ent.cells; else ent.cells = c;
+      commit(label);
+      this.renderInspector();
+    };
+    const cur = cells();
+    const cell = (q) => {
+      const b = el('button', {
+        class: 'cell-btn' + (cur[q] ? ' on' : ''),
+        title: cur[q] ? 'Quitar este trozo' : 'Volver a poner este trozo',
+        style: `width:44px;height:${wallLike ? 34 : 44}px;border-radius:4px;border:1px solid #3a4658;cursor:pointer;background:${cur[q] ? '#c9a46a' : 'transparent'};${cur[q] ? '' : 'border-style:dashed;'}`,
+      });
+      b.onclick = () => { const c = cells(); c[q] = !c[q]; set(c, c[q] ? 'Poner trozo' : 'Quitar trozo'); };
+      return b;
+    };
+    const grid = el('div', { style: 'display:grid;grid-template-columns:44px 44px;gap:3px;padding:4px;background:#121821;border-radius:6px;width:max-content' },
+      cell(2), cell(3), cell(0), cell(1));
+    const keep = (qs) => () => set([0, 1, 2, 3].map((q) => qs.includes(q)), 'Partir pieza');
+    return el('div', {},
+      row(wallLike ? 'Trozos (de frente)' : 'Trozos (desde arriba, +Z arriba)', grid),
+      el('div', { class: 'btn-row' },
+        button(wallLike ? 'Mitad de abajo' : 'Mitad −Z', keep([0, 1]), 'small'),
+        button(wallLike ? 'Mitad de arriba' : 'Mitad +Z', keep([2, 3]), 'small'),
+        button('Mitad izquierda', keep([0, 2]), 'small'),
+        button('Mitad derecha', keep([1, 3]), 'small'),
+        ent.cells ? button('Entera', keep([0, 1, 2, 3]), 'small') : null),
+      hint('Pulsa un trozo para quitarlo o ponerlo. Lo que queda sigue encajando en la rejilla con el resto de piezas; en suelos y tejados sirve para dejar huecos de escalera.'));
+  }
+
   // Las paredes recortan el borde de los suelos (como un cutter). Se recalcula si se mueve, añade o borra una pieza.
   _fitFloors(dt) {
     this._fitT = (this._fitT || 0) - dt;
@@ -659,8 +693,9 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
     this._fitT = 0.3;
     const list = [];
     let sig = '';
-    for (const o of this.objects.values()) {
-      if (!o.userData.buildPiece) continue;
+    for (const e of this.project.entities) {   // en orden de colocación: el último muro manda en las esquinas
+      const o = this.objects.get(e.id);
+      if (!o?.userData.buildPiece) continue;
       list.push(o);
       sig += o.id + ':' + o.position.x.toFixed(2) + ',' + o.position.y.toFixed(2) + ',' + o.position.z.toFixed(2) + ',' + o.rotation.y.toFixed(2) + ',' + o.scale.x.toFixed(2) + ',' + o.scale.y.toFixed(2) + ',' + o.scale.z.toFixed(2) + ',' + (o.visible ? 1 : 0) + ';';
     }
@@ -2104,6 +2139,7 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
         el('div', { class: 'btn-row' },
           ent.fillGroup ? button('✂ Desvincular esta Part', () => this.detachFillCopy(ent, true), 'small', 'Separa esta copia del grupo para ampliarla por otro lado') : null,
           ent.fillGroup ? button('Quitar relleno', () => this.clearBuildFill(ent), 'small danger') : null),
+        splittable(ent) ? this.cellsEditor(ent, commit) : null,
         row('', check(ent.breakable, (v) => { ent.breakable = v; rebuildHP('Rompible'); }, 'Rompible')),
         hint(ent.breakable ? `Resistencia: ${ent.props.health} de vida. Se rompe con armas y da materiales con el pico.` : 'Irrompible: ninguna arma la destruye.'),
         el('div', { class: 'btn-row' },
