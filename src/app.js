@@ -819,6 +819,33 @@ class App {
     $('#btn-console').onclick = () => $('#console').classList.toggle('hidden');
     $('#console-close').onclick = () => $('#console').classList.add('hidden');
     $('#console-clear').onclick = () => { $('#console-body').innerHTML = ''; this.consoleCount = 0; $('#console-count').textContent = '0'; };
+    // Copiar la consola (todo, o solo avisos y errores) para pegarla donde haga falta
+    const copyConsole = async (onlyProblems, btn) => {
+      const lines = [...$('#console-body').children]
+        .filter((d) => !onlyProblems || d.classList.contains('error') || d.classList.contains('warn'))
+        .map((d) => (d.classList.contains('error') ? '[ERROR] ' : d.classList.contains('warn') ? '[AVISO] ' : '') + d.textContent);
+      const text = lines.join('\n');
+      if (!text) { this.toast(onlyProblems ? 'No hay avisos ni errores en la consola' : 'La consola está vacía'); return; }
+      let ok = false;
+      try { await navigator.clipboard.writeText(text); ok = true; } catch { /* sin permiso: método clásico */ }
+      if (!ok) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { ok = document.execCommand('copy'); } catch { ok = false; }
+        ta.remove();
+      }
+      this.toast(ok ? `📋 Copiadas ${lines.length} línea${lines.length > 1 ? 's' : ''} de la consola` : 'No se pudo copiar la consola');
+      if (ok && btn) { const t = btn.textContent; btn.textContent = '✓ Copiado'; setTimeout(() => { btn.textContent = t; }, 1500); }
+    };
+    $('#console-copy').onclick = (e) => copyConsole(false, e.currentTarget);
+    $('#console-copy-errors').onclick = (e) => copyConsole(true, e.currentTarget);
+    // y que el texto también se pueda seleccionar a mano (Ctrl+C)
+    $('#console-body').style.userSelect = 'text';
+    $('#console-body').style.webkitUserSelect = 'text';
+    $('#console-body').style.cursor = 'text';
 
     window.addEventListener('keydown', (e) => {
       const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);

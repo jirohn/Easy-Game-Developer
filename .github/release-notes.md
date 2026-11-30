@@ -6,6 +6,13 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🔭 **Versiones simplificadas para la distancia (LOD)**: al jugar, los modelos con muchos triángulos reciben dos versiones más ligeras (≈40 % y ≈12 %) y se cambia según lo grande que se ven. En la prueba, 6 modelos de 100 000 triángulos bajaron de 663 000 a 450 000 triángulos dibujados por fotograma, sin diferencia visible.
+  - Comparten los vértices del original: casi no gastan memoria y funcionan también con personajes animados.
+  - La física sigue usando el modelo completo: se choca exactamente igual.
+  - 🖥 Gráficos → «Versiones simplificadas lejos (LOD)»: desde «Máximo detalle» hasta «Lo más rápido», o desactivadas. F3 muestra cuántos triángulos se ahorran.
+- 📋 **Copiar la consola**: botones «Copiar todo» y «Copiar errores» para pegarla donde haga falta.
+
+### Anteriores (v0.1.29)
 - 💡 **Luces de verdad**: bombilla (en todas direcciones) o foco (lámpara de techo, linterna), con apertura, borde suave, sombras opcionales y bombilla visible.
 - 🎯 Los **marcadores de misión** se pegan al borde de la pantalla cuando el objetivo está detrás o fuera de vista.
 - 👁 Micro-códigos: `api.lineOfSight(a, b)` (¿se ven?), `api.camera`, `self.face(objetivo)` y botones táctiles extra en Android (`api.touch.add`).

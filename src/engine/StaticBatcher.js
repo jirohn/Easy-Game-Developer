@@ -37,7 +37,7 @@ function geometryKey(g) {
 
 function eligibleMesh(o) {
   if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || o.isBatchedMesh) return false;
-  if (!o.visible || o.userData.noBatch || o.userData.egdBatched || o.userData.egdSeen) return false;
+  if (!o.visible || o.userData.noBatch || o.userData.egdBatched || o.userData.egdSeen || o.userData.egdLods) return false;   // con LOD cambia de malla: va aparte
   if (Array.isArray(o.material) || !o.material || !MATS.has(o.material.type)) return false;
   const m = o.material;
   if (m.transparent || m.visible === false || m.opacity < 1) return false;

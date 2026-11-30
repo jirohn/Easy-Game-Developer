@@ -83,7 +83,7 @@ export const ARTICLES = [
     ] },
   { id: 'quality', group: 'Conceptos', icon: '🖥', title: 'Calidad gráfica y rendimiento',
     intro: 'Si el juego va lento o quieres que se vea mejor:',
-    steps: ['Botón 🖥 Gráficos: elige Mínima…Ultra o ajusta cada opción.', '<b>F3</b> enseña los FPS y lo que cuesta dibujar la escena.', 'Muchos objetos iguales: usa piezas modulares o duplica (cuestan menos que muchos modelos distintos).', '«Luz y reflejos del cielo» hace que los materiales brillantes reflejen el cielo.'] },
+    steps: ['Botón 🖥 Gráficos: elige Mínima…Ultra o ajusta cada opción.', '<b>F3</b> enseña los FPS y lo que cuesta dibujar la escena.', 'Muchos objetos iguales: usa piezas modulares o duplica (cuestan menos que muchos modelos distintos).', '«Luz y reflejos del cielo» hace que los materiales brillantes reflejen el cielo.', '«Dibujo por lotes» junta las piezas iguales para dibujarlas de una vez.', '«Versiones simplificadas lejos (LOD)»: los modelos con muchos detalles se dibujan más sencillos cuando están lejos y casi no se nota. «Equilibrado» va bien casi siempre.'] },
 
   // --- Preguntas
   { id: 'faq', group: 'Preguntas frecuentes', icon: '💬', title: 'Preguntas frecuentes',

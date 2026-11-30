@@ -162,6 +162,8 @@ export function toggleStats(app) {
       line('Peor fotograma', worst.toFixed(1) + ' ms', worst > 50 ? 'bad' : worst > 25 ? 'mid' : '');
       line('Dibujos', info ? String(frameCalls) : '—', frameCalls > 1500 ? 'bad' : frameCalls > 600 ? 'mid' : '');
       line('Triángulos', info ? (frameTris >= 1e6 ? (frameTris / 1e6).toFixed(2) + 'M' : (frameTris / 1000).toFixed(1) + 'k') : '—');
+      const lod = app.playing ? app.game?.lod?.stats : null;
+      if (lod?.meshes) line('Simplificado lejos (LOD)', `${lod.meshes} mallas · −${lod.savedTris >= 1e6 ? (lod.savedTris / 1e6).toFixed(2) + 'M' : (lod.savedTris / 1000).toFixed(1) + 'k'} tri.`);
       line('Geometrías / texturas', info ? `${info.memory.geometries} / ${info.memory.textures}` : '—');
       line('Memoria JS', mem);
       worst = 0;

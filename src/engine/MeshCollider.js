@@ -35,7 +35,8 @@ export class MeshCollider {
     const tris = [];
     obj.traverse((m) => {
       if (!solidMesh(m, obj)) return;
-      const pos = m.geometry.attributes.position, idx = m.geometry.index;
+      const geo = m.userData.egdLod0 || m.geometry;   // con LOD activo: siempre la malla completa
+      const pos = geo.attributes.position, idx = geo.index;
       const n = idx ? idx.count : pos.count;
       const v = new THREE.Vector3();
       for (let t = 0; t + 2 < n; t += 3) {

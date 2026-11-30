@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Terrain, BASE_Y } from './TerrainSystem.js';
 import { buildEntityObject } from './EntityFactory.js';
 import { StaticBatcher } from './StaticBatcher.js';
+import { LODManager } from './LODSystem.js';
 import { cullScene } from './Culling.js';
 import { locomotion, locomotionBlend, findLedge, handsOnLedge, startClimb, updateClimb, climbIK, landsInWater, startDive, applyPitch, angDiff } from './PlayerMoves.js';
 import { rideBones } from './VehicleRide.js';
@@ -1358,6 +1359,7 @@ export class PlayMode {
     this._updateHud(dt);
     this.story?.render();
     cullScene(this.scene, this.camera);
+    this._updateLod(dt);
     this._updateBatching(dt);
     this.post.render(this.scene, this.camera);
     this.fps.tick(getGraphics().showFps);
@@ -1377,6 +1379,22 @@ export class PlayMode {
       try { this.batcher.scan(this.handles); } catch (e) { console.warn('Lotes:', e); this.batcher.dispose(); this.batcher = null; return; }
     }
     this.batcher.update();
+  }
+
+  // Versiones simplificadas para la distancia: los modelos con muchos triángulos se dibujan con menos detalle lejos
+  _updateLod(dt) {
+    const gs = getGraphics();
+    const want = gs.lod !== false;
+    if (!want) { if (this.lod) { this.lod.dispose(); this.lod = null; } return; }
+    if (!this.lod) { this.lod = new LODManager(); this._lodT = 0.3; this._lodScans = 0; }
+    this.lod.bias = +gs.lodBias || 1;   // cuanto más bajo, más detalle (se simplifica más tarde)
+    this._lodT -= dt;
+    if (this._lodT <= 0) {
+      this._lodScans++;
+      this._lodT = this._lodScans < 12 ? 1 : 5;
+      try { this.lod.scan(this.handles); } catch (e) { console.warn('LOD:', e); }
+    }
+    try { this.lod.update(this.camera); } catch (e) { console.warn('LOD:', e); this.lod.dispose(); this.lod = null; }
   }
 
   _refreshColliders() {
@@ -2593,6 +2611,8 @@ export class PlayMode {
   }
 
   dispose() {
+    try { this.lod?.dispose(); } catch { /* nada */ }
+    this.lod = null;
     try { this.batcher?.dispose(); } catch { /* nada */ }
     this.batcher = null;
     this.disposed = true;

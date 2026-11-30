@@ -24,11 +24,11 @@ export const QUALITY_NAMES = { minimal: 'Mínima', low: 'Baja', medium: 'Media',
 
 export const PRESETS = {
   // mínima: para ordenadores lentos. Agua quieta (espuma por textura), sin sombras ni efectos, poca hierba y vida marina
-  minimal: { batching: true, ibl: false, renderScale: 0.6, shadows: 'off', aa: 'off', bloom: 0, ao: false, grade: 0, vignette: 0, sharpen: 0, drawDistance: 0.6, water: 'minimal', particles: 0.25, objectDistance: 60, detailDistance: 15, marineDistance: 12, grassDensity: 0.2, marineDensity: 0.2 },
-  low: { batching: true, ibl: true, renderScale: 0.75, shadows: 'off', aa: 'fxaa', bloom: 0, ao: false, grade: 0, vignette: 0, sharpen: 0, drawDistance: 0.75, water: 'low', particles: 0.5, objectDistance: 90, detailDistance: 30, marineDistance: 22, grassDensity: 0.5, marineDensity: 0.4 },
-  medium: { batching: true, ibl: true, renderScale: 1, shadows: 'low', aa: 'fxaa', bloom: 0.2, ao: false, grade: 0.5, vignette: 0.12, sharpen: 0, drawDistance: 1, water: 'medium', particles: 1, objectDistance: 160, detailDistance: 50, marineDistance: 35, grassDensity: 0.8, marineDensity: 0.7 },
-  high: { batching: true, ibl: true, renderScale: 1, shadows: 'high', aa: 'smaa', bloom: 0.35, ao: false, grade: 0.8, vignette: 0.18, sharpen: 0.15, drawDistance: 1.3, water: 'high', particles: 1.5, objectDistance: 260, detailDistance: 80, marineDistance: 55, grassDensity: 1, marineDensity: 1 },
-  ultra: { batching: true, ibl: true, renderScale: 1.25, shadows: 'ultra', aa: 'smaa', bloom: 0.45, ao: true, grade: 1, vignette: 0.2, sharpen: 0.25, drawDistance: 1.8, water: 'ultra', particles: 2.5, objectDistance: 500, detailDistance: 130, marineDistance: 90, grassDensity: 1.2, marineDensity: 1.3 },
+  minimal: { batching: true, lod: true, lodBias: 1.8, ibl: false, renderScale: 0.6, shadows: 'off', aa: 'off', bloom: 0, ao: false, grade: 0, vignette: 0, sharpen: 0, drawDistance: 0.6, water: 'minimal', particles: 0.25, objectDistance: 60, detailDistance: 15, marineDistance: 12, grassDensity: 0.2, marineDensity: 0.2 },
+  low: { batching: true, lod: true, lodBias: 1.4, ibl: true, renderScale: 0.75, shadows: 'off', aa: 'fxaa', bloom: 0, ao: false, grade: 0, vignette: 0, sharpen: 0, drawDistance: 0.75, water: 'low', particles: 0.5, objectDistance: 90, detailDistance: 30, marineDistance: 22, grassDensity: 0.5, marineDensity: 0.4 },
+  medium: { batching: true, lod: true, lodBias: 1, ibl: true, renderScale: 1, shadows: 'low', aa: 'fxaa', bloom: 0.2, ao: false, grade: 0.5, vignette: 0.12, sharpen: 0, drawDistance: 1, water: 'medium', particles: 1, objectDistance: 160, detailDistance: 50, marineDistance: 35, grassDensity: 0.8, marineDensity: 0.7 },
+  high: { batching: true, lod: true, lodBias: 0.75, ibl: true, renderScale: 1, shadows: 'high', aa: 'smaa', bloom: 0.35, ao: false, grade: 0.8, vignette: 0.18, sharpen: 0.15, drawDistance: 1.3, water: 'high', particles: 1.5, objectDistance: 260, detailDistance: 80, marineDistance: 55, grassDensity: 1, marineDensity: 1 },
+  ultra: { batching: true, lod: true, lodBias: 0.5, ibl: true, renderScale: 1.25, shadows: 'ultra', aa: 'smaa', bloom: 0.45, ao: true, grade: 1, vignette: 0.2, sharpen: 0.25, drawDistance: 1.8, water: 'ultra', particles: 2.5, objectDistance: 500, detailDistance: 130, marineDistance: 90, grassDensity: 1.2, marineDensity: 1.3 },
 };
 
 export const OPTIONS = {
@@ -397,6 +397,11 @@ export function openGraphicsPanel(parent, { onClose, title = 'Opciones gráficas
     row('Antialiasing', sel(OPTIONS.aa, s.aa, (v) => setGraphics({ aa: v })));
     row('Sombras', sel(OPTIONS.shadows, s.shadows, (v) => setGraphics({ shadows: v })));
     row('Dibujo por lotes (más rápido)', sel({ on: 'Activado', off: 'Desactivado' }, s.batching === false ? 'off' : 'on', (v) => setGraphics({ batching: v === 'on' })));
+    {
+      const LOD_OPTS = { off: 'Desactivadas', '0.5': 'Máximo detalle', '0.75': 'Mucho detalle', '1': 'Equilibrado', '1.4': 'Más rápido', '1.8': 'Lo más rápido' };
+      const cur = s.lod === false ? 'off' : String(s.lodBias ?? 1);
+      row('Versiones simplificadas lejos (LOD)', sel(LOD_OPTS, cur in LOD_OPTS ? cur : '1', (v) => setGraphics(v === 'off' ? { lod: false } : { lod: true, lodBias: +v })));
+    }
     row('Luz y reflejos del cielo (IBL)', sel({ on: 'Activados', off: 'Desactivados' }, s.ibl === false ? 'off' : 'on', (v) => setGraphics({ ibl: v === 'on' })));
     row('Distancia de dibujo', rng(s.drawDistance, 0.5, 2.5, 0.05, (v) => setGraphics({ drawDistance: v }), (v) => Math.round(v * 100) + '%'), Math.round(s.drawDistance * 100) + '%');
     row('Distancia de objetos', rng(s.objectDistance ?? 160, 40, 600, 10, (v) => setGraphics({ objectDistance: v }), (v) => v + ' m'), (s.objectDistance ?? 160) + ' m');
