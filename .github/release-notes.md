@@ -6,6 +6,12 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- ⚡ **Dibujo por lotes**: las casas, muros, árboles y objetos que se ven igual se dibujan juntos. En la Isla de San Borondón el juego pasa de 713 a 224 llamadas a la tarjeta gráfica por fotograma (−69 %), con la misma imagen. Rinde mucho mejor en ordenadores modestos y en Android.
+  - Los objetos siguen siendo sólidos, se pueden romper, mover con micro-códigos y ocultar: el lote los sigue.
+  - Se puede desactivar en 🖥 Gráficos → «Dibujo por lotes».
+- La guía de Primeros pasos ya no aparece encima del juego.
+
+### Anteriores (v0.1.27)
 - 🌱 **Modo Básico / 🛠 Avanzado** (arriba, junto al editor): en Básico se esconden las opciones técnicas y quedan solo las esenciales (en Mundo, por ejemplo, de 81 opciones a 32). Las personas nuevas empiezan en Básico; si ya usabas la app sigues en Avanzado. Se cambia cuando quieras.
 - 💡 **Palabras explicadas**: las opciones con subrayado punteado (Física, Posición, Rugosidad…) explican qué son al pasar el ratón.
 - ❓ **Las ayudas «?» vuelven a funcionar**: un error impedía que se abrieran. Además, 57 secciones que solo tenían un texto genérico tienen ahora una explicación de verdad.

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Terrain, BASE_Y } from './TerrainSystem.js';
 import { buildEntityObject } from './EntityFactory.js';
+import { StaticBatcher } from './StaticBatcher.js';
 import { cullScene } from './Culling.js';
 import { locomotion, locomotionBlend, findLedge, handsOnLedge, startClimb, updateClimb, climbIK, landsInWater, startDive, applyPitch, angDiff } from './PlayerMoves.js';
 import { rideBones } from './VehicleRide.js';
@@ -275,6 +276,8 @@ class EntityHandle {
   }
 
   _setFlash(on) {
+    // al cambiar de color ya no puede ir en un lote con los demás: vuelve a dibujarse por su cuenta
+    if (on) this.game.batcher?.release(this.object);
     this.object.traverse((o) => {
       if (!o.isMesh || !o.material?.emissive) return;
       if (on) { o.userData._em ??= [o.material.emissive.getHex(), o.material.emissiveIntensity]; o.material.emissive.set('#ff2222'); o.material.emissiveIntensity = 1; }
@@ -1279,9 +1282,25 @@ export class PlayMode {
     this._updateHud(dt);
     this.story?.render();
     cullScene(this.scene, this.camera);
+    this._updateBatching(dt);
     this.post.render(this.scene, this.camera);
     this.fps.tick(getGraphics().showFps);
     this.autoQ.tick();
+  }
+
+  // Dibujo por lotes de lo que no se mueve (casas, muros, árboles…): muchas menos llamadas a la tarjeta gráfica.
+  // Los modelos se cargan poco a poco: se busca lo nuevo cada poco al principio y luego de vez en cuando.
+  _updateBatching(dt) {
+    const want = getGraphics().batching !== false;
+    if (!want) { if (this.batcher) { this.batcher.dispose(); this.batcher = null; } return; }
+    if (!this.batcher) { this.batcher = new StaticBatcher(this.scene); this._batchT = 0.5; this._batchScans = 0; }
+    this._batchT -= dt;
+    if (this._batchT <= 0) {
+      this._batchScans++;
+      this._batchT = this._batchScans < 12 ? 1 : 5;
+      try { this.batcher.scan(this.handles); } catch (e) { console.warn('Lotes:', e); this.batcher.dispose(); this.batcher = null; return; }
+    }
+    this.batcher.update();
   }
 
   _refreshColliders() {
@@ -2498,6 +2517,8 @@ export class PlayMode {
   }
 
   dispose() {
+    try { this.batcher?.dispose(); } catch { /* nada */ }
+    this.batcher = null;
     this.disposed = true;
     releaseGrips(this);
     this.story?.dispose();

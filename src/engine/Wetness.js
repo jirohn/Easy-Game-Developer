@@ -277,7 +277,7 @@ const _v = new THREE.Vector3();
 function meshesOf(obj) {
   if (obj.userData.wetMeshes) return obj.userData.wetMeshes;
   const list = [];
-  obj.traverse((o) => { if ((o.isMesh || o.isSkinnedMesh) && o.visible && !o.userData.noWet && o.geometry?.attributes?.position && !o.isInstancedMesh) list.push(o); });
+  obj.traverse((o) => { if ((o.isMesh || o.isSkinnedMesh) && (o.visible || o.userData.egdBatched) && !o.userData.noWet && o.geometry?.attributes?.position && !o.isInstancedMesh) list.push(o); });
   Object.defineProperty(obj.userData, 'wetMeshes', { value: list, configurable: true, enumerable: false });
   return list;
 }

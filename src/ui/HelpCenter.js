@@ -201,6 +201,8 @@ export function startOnboarding(app, force = false) {
   // detecta lo que vas haciendo
   const tick = () => {
     if (!document.body.contains(card)) return;
+    // mientras se juega no estorba
+    card.style.display = app.playing ? 'none' : '';
     const f = fingerprint(app);
     if (st.visited.world && f.worldLen !== st.base.worldLen) mark('world');
     if (f.entities > st.base.entities) mark('scene');

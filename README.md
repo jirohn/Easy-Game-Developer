@@ -306,3 +306,8 @@ Un modelo con **todo lo suyo** en un solo archivo: tipo, altura, escala, orienta
 - **Palabras explicadas**: `TERMS` en `ui.js` (tooltip en la etiqueta de la fila).
 - **Ayudas**: `src/ui/helpTexts.js` sustituye los textos genéricos por explicaciones concretas por sección.
 - Arreglado `mdHelp`: la expresión `/**(.+?)**/` se leía como un comentario y rompía todas las ventanas de ayuda.
+
+## Dibujo por lotes (v0.1.28)
+
+- `src/engine/StaticBatcher.js`: en el modo juego junta en `THREE.BatchedMesh` las mallas de construcciones, decorado y primitivas que comparten material (tipo, color, texturas, sombras) y formato de geometría. Las originales siguen en la escena (`visible = false` + `userData.egdBatched`) para física, disparos y micro-códigos; cada fotograma se copian al lote su matriz y su visibilidad. Un objeto que cambia de aspecto (golpe) sale del lote (`release`).
+- `MeshCollider.solidMesh` y `Wetness` tratan las mallas en lote como visibles. Opción `batching` en Gráficos.

@@ -8,7 +8,7 @@ const CELL = 1;
 // ¿Esta malla debe chocar? Solo lo que se ve: nada oculto, ni transparente del todo, ni efectos (luces, haces, partículas)
 export function solidMesh(m, root) {
   if (!m.isMesh || m.isSprite || !m.geometry?.attributes?.position) return false;
-  for (let p = m; p && p !== root.parent; p = p.parent) if (p.visible === false || p.userData.noCollide || p.userData.hiddenByModel) return false;
+  for (let p = m; p && p !== root.parent; p = p.parent) if ((p.visible === false && !p.userData.egdBatched) || p.userData.noCollide || p.userData.hiddenByModel) return false;   // en lote: no se dibuja sola pero sigue siendo sólida
   const mats = Array.isArray(m.material) ? m.material : [m.material];
   if (!mats.some((x) => x && x.visible !== false && !(x.transparent && x.opacity < 0.05) && x.blending !== THREE.AdditiveBlending && x.colorWrite !== false)) return false;
   return true;
