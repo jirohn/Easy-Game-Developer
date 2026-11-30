@@ -2,10 +2,11 @@
 // El protocolo de cada proveedor está en src/engine/AIProtocol.js (el mismo que usa la versión web).
 const path = require('path');
 const fs = require('fs');
-const { pathToFileURL } = require('url');
 
+// AIProtocol.js es un módulo ES (lo usa también el navegador). Node lo trataría como CommonJS por la
+// extensión .js, así que se carga desde su texto como módulo ES (funciona igual dentro del .exe).
 let protoP = null;
-const proto = () => (protoP ||= import(pathToFileURL(path.join(__dirname, 'src', 'engine', 'AIProtocol.js')).href));
+const proto = () => (protoP ||= import('data:text/javascript;base64,' + fs.readFileSync(path.join(__dirname, 'src', 'engine', 'AIProtocol.js')).toString('base64')));
 
 // Catálogo de modelos (el mismo que usa OpenCode: models.dev), guardado 24 h en la carpeta de la app
 let catalogMem = null;
