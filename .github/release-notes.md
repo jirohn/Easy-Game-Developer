@@ -6,6 +6,12 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🌱 **Modo Básico / 🛠 Avanzado** (arriba, junto al editor): en Básico se esconden las opciones técnicas y quedan solo las esenciales (en Mundo, por ejemplo, de 81 opciones a 32). Las personas nuevas empiezan en Básico; si ya usabas la app sigues en Avanzado. Se cambia cuando quieras.
+- 💡 **Palabras explicadas**: las opciones con subrayado punteado (Física, Posición, Rugosidad…) explican qué son al pasar el ratón.
+- ❓ **Las ayudas «?» vuelven a funcionar**: un error impedía que se abrieran. Además, 57 secciones que solo tenían un texto genérico tienen ahora una explicación de verdad.
+- 📭 **Pantallas vacías con sentido**: si no hay modelos, micro-códigos u objetos de equipo, se explica qué son y cómo crear el primero.
+
+### Anteriores (v0.1.26)
 - ☀️ **Luz y reflejos del cielo (IBL)**: el cielo ilumina y se refleja en los materiales según la hora y el clima. Metales, plásticos y superficies brillantes ya no salen planos u oscuros. Se puede desactivar en 🖥 Gráficos.
 - ❓ **Centro de ayuda** (F1 o ❓ arriba): guía «Tu primer juego en 7 pasos», qué hace cada editor, palabras que verás, preguntas frecuentes y atajos, con buscador.
 - ✅ **Primeros pasos**: la primera vez aparece una lista que se marca sola mientras aprendes (terreno, objetos, jugar, personaje, micro-código, IA, guardar), con botones para ir a cada sitio.

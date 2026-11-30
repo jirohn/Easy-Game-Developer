@@ -1,6 +1,8 @@
 // Pequeña librería de interfaz para los paneles del editor
 import { round } from '../engine/utils.js';
 
+import { HELP_TEXTS } from './helpTexts.js';
+
 export function el(tag, props = {}, ...children) {
   const e = document.createElement(tag);
   let value;
@@ -28,7 +30,7 @@ function _scheduleHidePreview() { clearTimeout(_helpHideTimer); _helpHideTimer =
 
 function mdHelp(text) {
   const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-  const inline = (s) => esc(s).replace(/**(.+?)**/g,'<strong>$1</strong>').replace(/`([^`]+)`/g,'<code>$1</code>');
+  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g,'<code>$1</code>');
   const lines = String(text).split(/\r?\n/);
   let html = '', inList = false;
   const closeList = () => { if (inList) { html += '</ul>'; inList = false; } };
@@ -229,15 +231,102 @@ function gifPlayer(src) {
   return wrap;
 }
 
+// ---------- Modo Básico / Avanzado ----------
+// En «Básico» se esconden las secciones y opciones técnicas (solo con CSS: nada se borra ni cambia).
+// Para marcar algo a mano como avanzado: añadirle la clase «adv».
+const strip = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+const ADV_SECTION_LIST = [
+  'test physics', 'physics test sin lanzar el juego', 'referencia rapida', 'nodos', 'tipos de lluvia', 'tipos de nieve',
+  'colision de tipos dinamicos', 'partes del modelo', 'dividir la pieza', 'zonas de agarre', 'construir en el juego sandbox',
+  'vida marina', 'lava', 'viento', 'desde los micro codigos', 'z conquest', 'usar este modelo en lugar de', 'al anadir objetos',
+  'propiedades del clip', 'cuevas y tuneles', 'tuneles del mapa', 'generador de terreno', 'estilo del terreno', 'hud integrado durante el juego',
+  'indicador de accion', 'mostrar un valor', 'condiciones', 'objetos compuestos', 'preview con personaje', 'zonas dinamicas',
+];
+const ADV_ROWS = new Set([
+  'masa kg', 'rozamiento', 'rebote', 'forma colision', 'recorte alpha', 'emision luz propia', 'intensidad emision', 'color de emision',
+  'rugosidad', 'metal', 'dureza metal', 'brillo rugosidad', 'reflejos', 'reflejo', 'reflejo del cielo', 'fuerza relieve', 'relieve',
+  'mapa de deformacion', 'deformacion', 'deformacion refraccion', 'fuerza refraccion', 'aberracion cromatica', 'nitidez', 'vineta',
+  'oclusion ambiental', 'brillo bloom', 'exposicion', 'saturacion', 'contraste', 'correccion de color', 'resolucion de renderizado',
+  'antialiasing', 'luz y reflejos del cielo ibl', 'id interno', 'semilla', 'billboard estirado', 'estiramiento', 'alargamiento chorro',
+  'centro x', 'centro y', 'centro z', 'rot x', 'rot y', 'rot z', 'por ejes x y z', 'relleno al escalar', 'factor de tamano',
+  'suavizado', 'mezcla', 'capa', 'token', 'repositorio', 'url', 'script', 'datos', 'giro modelo', 'el modelo mira', 'pegada a',
+  'fuerza cadera', 'fuerza piernas', 'fuerza manos', 'sigilo ruido', 'espera para moverse s', 'enfriamiento s', 'modo del rail',
+  'duracion rail s', 'desplaz', 'desplazamiento', 'tamano del patron', 'textura espuma', 'textura agua', 'tamano espuma',
+  'expansion de nieve', 'costra', 'cantidad de costra', 'deshielo', 'secado s', 'regueros que resbalan', 'gotas que saltan',
+  'cantidad de goteo', 'velocidad colada', 'color caliente', 'acumulacion', 'adaptar', 'alinear', 'redondeo', 'esquinas', 'grosor m',
+  'calidad automatica', 'distancia de vida marina', 'cantidad de vida marina', 'densidad', 'mostrar fps',
+]);
+const UI_KEY = 'egd-ui-mode';
+export function uiMode() {
+  let m = null;
+  try { m = localStorage.getItem(UI_KEY); } catch { /* nada */ }
+  if (m === 'basic' || m === 'advanced') return m;
+  // primera vez: si ya se usaba la app (hay ajustes guardados) se queda en Avanzado; si es nueva, en Básico
+  let used = false;
+  try { used = !!(localStorage.getItem('egd-graphics') || localStorage.getItem('egd-ai-settings')); } catch { /* nada */ }
+  return used ? 'advanced' : 'basic';
+}
+export function setUiMode(m) {
+  try { localStorage.setItem(UI_KEY, m); } catch { /* nada */ }
+  document.body.classList.toggle('ui-basic', m === 'basic');
+  document.body.classList.toggle('ui-advanced', m !== 'basic');
+}
+const isAdvSection = (title) => { const t = strip(title); return ADV_SECTION_LIST.some((a) => t === a || t.startsWith(a)); };
+
+// ---------- Palabras técnicas explicadas (al pasar el ratón) ----------
+export const TERMS = {
+  'fisica': 'Cómo se comporta el objeto: «Estático» no se mueve nunca; «Dinámico» cae, rueda y se puede empujar.',
+  'masa kg': 'Cuánto pesa. Los objetos pesados cuestan más de empujar.',
+  'rozamiento': 'Cuánto frena al deslizar: hielo = poco, goma = mucho.',
+  'rebote': 'Cuánto rebota al chocar (0 = nada, 1 = como una pelota).',
+  'forma colision': 'La forma invisible con la que choca (caja, esfera, la malla exacta…).',
+  'rugosidad': 'Lo mate o liso que es: 0 = espejo, 1 = muy mate.',
+  'metal': 'Si es metálico: los metales reflejan el entorno con su color.',
+  'emision': 'Luz propia: el objeto brilla aunque esté a oscuras.',
+  'opacidad': 'Lo transparente que es: 1 = sólido, 0 = invisible.',
+  'escala': 'El tamaño del objeto (1 = tamaño normal).',
+  'rotacion': 'Hacia dónde está girado, en grados.',
+  'posicion': 'Dónde está en el mundo (X = izquierda/derecha, Y = altura, Z = delante/detrás).',
+  'micro codigo': 'Un comportamiento pequeño para el objeto, por ejemplo «al tocarlo, gana puntos».',
+  'animacion': 'Un movimiento del personaje: andar, correr, saltar…',
+  'sombras': 'Calidad de las sombras: más alta = más bonitas pero más lento.',
+  'antialiasing': 'Suaviza los bordes en forma de escalera.',
+  'resolucion de renderizado': 'Con qué detalle se dibuja: menos = más rápido y más borroso.',
+  'niebla': 'Bruma a lo lejos: da profundidad y esconde el final del mapa.',
+  'intensidad': 'La fuerza del efecto o de la luz.',
+  'velocidad': 'Lo rápido que va.',
+  'vida': 'Cuánto daño aguanta antes de romperse o morir.',
+  'categoria': 'Para ordenar y encontrar tus cosas.',
+};
+const termFor = (label) => { const t = strip(label).replace(/ [()].*$/, ''); return TERMS[t] || TERMS[t.split(' ')[0]] || ''; };
+
 export const section = (title, ...children) => {
   let cfg = null;
   if (children[0]?.__help) cfg = children.shift();
+  // ayudas que solo tenían el texto genérico: se cambian por una explicación concreta de la sección
+  if (cfg && /Ajustar los parámetros y opciones disponibles/.test(cfg.text || '')) {
+    const better = HELP_TEXTS[strip(title)];
+    if (better) cfg = { ...cfg, text: better };
+  }
   const titleEl = el('div', { class: 'section-title' },
     el('span', { class: 'section-title-text' }, title),
     cfg ? helpBtn(cfg) : null);
-  return el('div', { class: 'section' }, titleEl, ...children);
+  return el('div', { class: 'section' + (isAdvSection(title) ? ' adv' : '') }, titleEl, ...children);
 };
-export const row = (label, ...inputs) => el('div', { class: 'row' }, el('span', { class: 'row-label' }, label), el('div', { class: 'row-inputs' }, ...inputs));
+export const row = (label, ...inputs) => {
+  const key = strip(label);
+  const tip = typeof label === 'string' ? termFor(label) : '';
+  return el('div', { class: 'row' + (ADV_ROWS.has(key) ? ' adv' : '') },
+    el('span', { class: 'row-label' + (tip ? ' has-term' : ''), title: tip || null }, label),
+    el('div', { class: 'row-inputs' }, ...inputs));
+};
+
+// Pantalla vacía con sentido: qué es esto y el botón para empezar
+export function emptyState(icon, title, text, ...actions) {
+  return el('div', { class: 'empty-state' },
+    el('div', { class: 'es-ic' }, icon), el('b', {}, title), el('p', {}, text),
+    actions.length ? el('div', { class: 'es-actions' }, ...actions.filter(Boolean)) : null);
+}
 export const button = (label, onClick, cls = '', title = '') => el('button', { class: 'btn ' + cls, onclick: onClick, title }, label);
 export const hint = (text) => el('div', { class: 'hint' }, text);
 

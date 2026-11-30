@@ -28,6 +28,7 @@ import { openGitHubDialog } from './ui/GitHubDialog.js';
 import { projectWindow, askUnsaved } from './ui/ProjectWindow.js';
 import { UpdateUI } from './ui/UpdateUI.js';
 import { openHelp, maybeStartOnboarding, startOnboarding } from './ui/HelpCenter.js';
+import { uiMode, setUiMode } from './ui/ui.js';
 import { openCommandPalette, toggleStats, statsWanted, openProblems, checkProject, openShortcuts } from './ui/DevTools.js';
 
 const $ = (s) => document.querySelector(s);
@@ -724,6 +725,13 @@ class App {
     $('#btn-gfx').onclick = () => this.openGraphics();
     $('#btn-palette').onclick = () => openCommandPalette(this);
     $('#btn-help').onclick = () => openHelp(this);
+    // modo Básico / Avanzado (solo cambia lo que se ve: las opciones técnicas se esconden en Básico)
+    const paintMode = () => { const m = uiMode(); for (const b of document.querySelectorAll('#ui-mode button')) b.classList.toggle('on', b.dataset.m === m); };
+    for (const b of document.querySelectorAll('#ui-mode button')) b.onclick = () => {
+      setUiMode(b.dataset.m); paintMode();
+      this.toast(b.dataset.m === 'basic' ? '🌱 Modo Básico: solo lo esencial. Cámbialo a Avanzado cuando quieras más opciones.' : '🛠 Modo Avanzado: todas las opciones a la vista.');
+    };
+    setUiMode(uiMode()); paintMode();
     $('#btn-gallery').onclick = () => { $('#topbar').classList.remove('menu-open'); openGalleryDialog(this); };
     // F11 en el juego: pantalla completa dedicada (solo el juego, sin el editor)
     window.addEventListener('keydown', (e) => {

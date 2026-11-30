@@ -299,3 +299,10 @@ Un modelo con **todo lo suyo** en un solo archivo: tipo, altura, escala, orienta
 
 - **IBL**: `Environment.js` genera un cielo (degradado + sol) que sigue la hora y el clima y lo convierte en `scene.environment` con `PMREMGenerator` (128 px, solo cuando cambia, máx. 4 veces/s). Opción `ibl` en Gráficos.
 - **Ayuda**: `src/ui/HelpCenter.js` (artículos en `ARTICLES`, fácil de ampliar) y la guía de Primeros pasos, que detecta el progreso comparando el proyecto con cómo estaba al empezar.
+
+## Interfaz para principiantes (v0.1.27)
+
+- **Modo Básico / Avanzado** (`uiMode` / `setUiMode` en `src/ui/ui.js`): `section()` y `row()` marcan con la clase `adv` lo técnico (listas `ADV_SECTION_LIST` y `ADV_ROWS`) y `body.ui-basic .adv` lo oculta. Para marcar algo a mano como avanzado basta con añadirle la clase `adv`.
+- **Palabras explicadas**: `TERMS` en `ui.js` (tooltip en la etiqueta de la fila).
+- **Ayudas**: `src/ui/helpTexts.js` sustituye los textos genéricos por explicaciones concretas por sección.
+- Arreglado `mdHelp`: la expresión `/**(.+?)**/` se leía como un comentario y rompía todas las ventanas de ayuda.

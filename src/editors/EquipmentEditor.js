@@ -223,6 +223,7 @@ export class EquipmentEditor {
       for (const it of P.items.filter((i) => i.category === cat)) {
         list.append(listItem(it.name, { icon: CAT_ICON[cat], active: it.id === this.selectedId, onClick: () => { this.selectedId = it.id; this.partIndex = -1; this.rebuildModel(); this.renderPanels(); } }));
       }
+      if (!list.children.length) list.append(el('div', { class: 'hint' }, `Aún no hay ${label.toLowerCase()}s: pulsa «+ Nuevo» o pídeselo a la IA de arriba.`));
       L.append(section(`${CAT_ICON[cat]} ${label}s`, help(`**${CAT_ICON[cat]} ${label}s**\nSección de configuración: ${CAT_ICON[cat]} ${label}s.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.`, "assets/hints/equipment-cat-icon-cat-label-s.gif"), list,
         button('+ Nuevo', () => { const it = createItem(cat); P.items.push(it); this.selectedId = it.id; this.partIndex = 0; this.app.commit('Nuevo objeto'); this.rebuildModel(); this.renderPanels(); }, 'small')));
     }

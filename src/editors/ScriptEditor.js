@@ -4,7 +4,7 @@ import { checkScript } from '../engine/ScriptSystem.js';
 import { uid } from '../engine/utils.js';
 import { aiGenerateScript } from '../engine/AIGenerators.js';
 import { openAIDialog } from '../ui/AIDialog.js';
-import { el, section, row, button, text, textarea, listItem, clear, hint, help } from '../ui/ui.js';
+import { el, section, row, button, text, textarea, listItem, clear, hint, help, emptyState } from '../ui/ui.js';
 
 const NEW_SCRIPT = `// Nuevo micro-código
 // Los parámetros aparecen en el inspector de cada objeto que lo use
@@ -137,6 +137,7 @@ export class ScriptEditor {
       const n = this.usage(s.id);
       list.append(listItem(s.name, { icon: '⚡', active: s.id === this.selectedId, onClick: () => this.open(s.id), extra: n ? el('span', { class: 'tag' }, n + ' uso' + (n > 1 ? 's' : '')) : null }));
     }
+    if (!P.scripts.length) list.append(emptyState('⚡', 'Aún no hay micro-códigos', 'Un micro-código le da comportamiento a un objeto («al tocarlo, gana puntos»). Elige una plantilla de abajo: no hace falta saber programar.'));
     L.append(section(`Micro-códigos del proyecto (${P.scripts.length})`, help(`**Micro-códigos del proyecto (${P.scripts.length})**\nSección de configuración: Micro-códigos del proyecto (${P.scripts.length}).\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.`, "assets/hints/script-micro-codigos-del-proyecto-p-scripts-len.gif"), list, el('div', { class: 'btn-row' },
       button('+ Nuevo', () => {
         const s = { id: uid('scr'), name: 'Nuevo micro-código', description: '', code: NEW_SCRIPT };

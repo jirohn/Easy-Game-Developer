@@ -35,7 +35,7 @@
 </head>
 <body>
   <header id="topbar">
-    <div class="brand"><img class="logo-img" src="assets/egd-logo.png" alt="EGD logo"><span class="brand-name">Easy Game Developer</span><span class="app-ver" id="app-version">v0.1.26</span></div>
+    <div class="brand"><img class="logo-img" src="assets/egd-logo.png" alt="EGD logo"><span class="brand-name">Easy Game Developer</span><span class="app-ver" id="app-version">v0.1.27</span></div>
     <div class="editor-select" id="editor-select">
       <button class="editor-current" id="editor-current" title="Cambiar editor (menú estilo Blender)" aria-haspopup="menu" aria-expanded="false"><span id="editor-current-icon">🧊</span><span id="editor-current-name">Escena</span><span class="editor-caret">▾</span></button>
       <div class="editor-dropdown hidden" id="editor-dropdown" role="menu">
@@ -57,6 +57,9 @@
         <button data-tab="ui" title="Interfaz" class="editor-item"><span class="em-icon">🖼️</span><span class="em-name">Interfaz</span></button>
         <button data-tab="audio" title="Audio" class="editor-item"><span class="em-icon">🎵</span><span class="em-name">Audio</span></button>
       </div>
+    </div>
+    <div class="mode-switch" id="ui-mode" role="group" aria-label="Modo de la interfaz" title="Básico: solo lo esencial, ideal para empezar · Avanzado: todas las opciones">
+      <button data-m="basic">🌱 Básico</button><button data-m="advanced">🛠 Avanzado</button>
     </div>
     <div class="spacer"></div>
     <input id="project-name" title="Nombre del juego">
@@ -109,6 +112,6 @@
     <div id="console-body"></div>
   </div>
   <div id="toast-host"></div>
-  <script type="module" src="app.js?v=0.1.26"></script>
+  <script type="module" src="app.js?v=0.1.27"></script>
 </body>
 </html>

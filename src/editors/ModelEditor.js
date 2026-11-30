@@ -15,7 +15,7 @@ import { AssetStore } from '../engine/AssetStore.js';
 import { buildItem } from '../engine/ItemBuilder.js';
 import { createCharacter, createEntity } from '../engine/ProjectData.js';
 import { uid, disposeObject } from '../engine/utils.js';
-import { el, section, row, button, num, text, select, check, vec3, listItem, clear, hint, slider, color, searchSelect, help } from '../ui/ui.js';
+import { el, section, row, button, num, text, select, check, vec3, listItem, clear, hint, slider, color, searchSelect, help, emptyState } from '../ui/ui.js';
 import { overrideTargets, targetLabel, fitRows } from '../ui/ModelPicker.js';
 import { openModelDownloadDialog } from '../ui/ModelDownloadDialog.js';
 import { openModelLibraryDialog } from '../ui/ModelLibraryDialog.js';
@@ -852,7 +852,7 @@ export class ModelEditor {
       }
     }
     L.append(section('📦 Modelos 3D', help("**Modelos 3D**\nLista de modelos 3D importados en el proyecto.\n\n**Qué puedes hacer**\n- Importar modelos FBX/GLB/GLTF (con .bin y texturas) u OBJ.\n- Seleccionar un modelo para editar sus materiales, escala, animaciones y física.\n- Organizar assets 3D del proyecto.\n\n**Consejo**\nPara un .gltf con archivos aparte, selecciónalos todos a la vez o importa la carpeta completa.", "assets/hints/model-list.gif"),
-      list.children.length ? list : hint('Todavía no hay modelos.'),
+      list.children.length ? list : emptyState('📦', 'Aún no hay modelos 3D', 'Los modelos 3D son personajes, objetos o edificios hechos en otros programas o descargados gratis. Impórtalos con el botón de abajo o búscalos en «Descargar modelos gratis».'),
       button('⬆ Importar modelo (FBX, GLB, GLTF, ZIP, EGDO…)', () => this.fileInput.click(), 'primary block'),
       button('📁 Importar carpeta GLTF (.gltf + .bin + texturas)', () => this.gltfDirInput.click(), 'block'),
       hint('Con GLTF, elige el .gltf y su .bin/texturas a la vez (o importa la carpeta). Un ZIP con todo también funciona.'),
