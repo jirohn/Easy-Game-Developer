@@ -6,6 +6,12 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🏠 **Techos sin nada encima tapan los muros**:
+  - Si sobre el borde de un techo no se construye nada, el techo llega hasta la cara de fuera del muro de abajo y el muro se corta por debajo del techo.
+  - Si por ese lado sigue subiendo un muro, el muro recorta el techo como antes.
+  - Dos techos pegados se encuentran en el centro del muro que comparten.
+
+### Anteriores (v0.1.33)
 - 🧱 **Esquinas de muros limpias**: cuando dos muros hacen esquina o se cruzan, el último colocado recorta a los demás como un cutter.
   - En una esquina en L, además se alarga lo justo para cerrar el hueco de fuera.
   - Si choca en medio de otro muro (forma de T), termina contra su cara.

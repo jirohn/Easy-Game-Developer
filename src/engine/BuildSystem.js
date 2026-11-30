@@ -489,36 +489,80 @@ export function fitFloorsToWalls(objects) {
   }
   let trimmed = 0;
   const E = 0.02;
+  const caps = new Map();   // muro de abajo → altura hasta la que se corta (el techo lo tapa)
+  // ¿hay un muro que sigue hacia arriba por ese lado del techo? (o barandilla, o lo que sea con forma de muro)
+  const above = (f, side, cx, cz) => walls.some((w) => {
+    if (w.obj === f.obj) return false;
+    const b = localBox(w.meshes, f.inv, new THREE.Box3()), lb = f.lb;
+    if (b.min.y < lb.max.y - 0.05 || b.min.y > lb.max.y + 0.3) return false;    // tiene que empezar encima del techo
+    const ax = side[0], lo = ax === 'x' ? 'z' : 'x';
+    const ov = Math.min(b.max[lo], lb.max[lo]) - Math.max(b.min[lo], lb.min[lo]);
+    if (b.max[ax] - b.min[ax] > 0.8 || ov < 0.5) return false;
+    const c = (b.min[ax] + b.max[ax]) / 2, mid = ax === 'x' ? cx : cz;
+    return side[1] === '+' ? c > mid && b.max[ax] > lb.max[ax] - E && b.min[ax] < lb.max[ax] + 0.3
+      : c < mid && b.min[ax] < lb.min[ax] + E && b.max[ax] > lb.min[ax] - 0.3;
+  });
+  // ¿hay otro suelo pegado por ese lado a la misma altura? (entonces cada uno llega solo hasta el centro del muro)
+  const neighbor = (f, side) => floors.some((g) => {
+    if (g === f || Math.abs(g.world.max.y - f.world.max.y) > 0.05) return false;
+    const b = localBox(g.meshes, f.inv, new THREE.Box3()), lb = f.lb, ax = side[0], lo = ax === 'x' ? 'z' : 'x';
+    const ov = Math.min(b.max[lo], lb.max[lo]) - Math.max(b.min[lo], lb.min[lo]);
+    if (ov < 0.5) return false;
+    return side[1] === '+' ? Math.abs(b.min[ax] - lb.max[ax]) < 0.3 : Math.abs(b.max[ax] - lb.min[ax]) < 0.3;
+  });
   for (const f of floors) {
     const lb = f.lb;
-    let x0 = lb.min.x, x1 = lb.max.x, z0 = lb.min.z, z1 = lb.max.z;
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const lim = { 'x-': lb.min.x, 'x+': lb.max.x, 'z-': lb.min.z, 'z+': lb.max.z };
+    const trim = { ...lim }, ext = { ...lim };
+    const cx = (lb.min.x + lb.max.x) / 2, cz = (lb.min.z + lb.max.z) / 2;
     const near = f.world.clone().expandByScalar(0.05);
+    const decide = (side, w, wb, len, ov) => {
+      const ax = side[0], plus = side[1] === '+';
+      // por encima sigue la construcción (o el muro casi no queda bajo el techo): el muro recorta el techo
+      if (above(f, side, cx, cz) || ov < len * 0.8) {
+        trim[side] = plus ? Math.min(trim[side], wb.min[ax]) : Math.max(trim[side], wb.max[ax]);
+        return;
+      }
+      // nada encima: el techo tapa el muro (hasta su cara de fuera, o hasta el centro si hay otro techo al lado)
+      if (!neighbor(f, side)) ext[side] = plus ? Math.max(ext[side], wb.max[ax]) : Math.min(ext[side], wb.min[ax]);
+      const top = f.world.min.y;
+      caps.set(w, Math.min(caps.get(w) ?? Infinity, top));
+    };
     for (const w of walls) {
       if (w.obj === f.obj || !near.intersectsBox(w.world)) continue;
-      const wb = localBox(w.meshes, f.inv, _bx);
+      const wb = localBox(w.meshes, f.inv, _bx).clone();
       // ¿ocupan la misma altura? (pared de abajo que llega al suelo, o que lo atraviesa)
       const overlapY = wb.min.y < lb.max.y - E && wb.max.y > lb.min.y + E;
       if (!overlapY) continue;
+      const below = wb.max.y <= lb.max.y + E;   // el muro acaba dentro del grosor del techo (no lo atraviesa)
       const wx = wb.max.x - wb.min.x, wz = wb.max.z - wb.min.z;
       const ovZ = Math.min(wb.max.z, lb.max.z) - Math.max(wb.min.z, lb.min.z);
       const ovX = Math.min(wb.max.x, lb.max.x) - Math.max(wb.min.x, lb.min.x);
       // pared a lo largo de Z (fina en X), en el borde derecho o izquierdo
       if (wx <= 0.8 && ovZ >= 0.5) {
         const wc = (wb.min.x + wb.max.x) / 2;
-        if (wc > cx && wb.max.x > lb.max.x - E && wb.min.x < lb.max.x - E) x1 = Math.min(x1, wb.min.x);
-        else if (wc < cx && wb.min.x < lb.min.x + E && wb.max.x > lb.min.x + E) x0 = Math.max(x0, wb.max.x);
+        if (wc > cx && wb.max.x > lb.max.x - E && wb.min.x < lb.max.x - E) below ? decide('x+', w, wb, wz, ovZ) : (trim['x+'] = Math.min(trim['x+'], wb.min.x));
+        else if (wc < cx && wb.min.x < lb.min.x + E && wb.max.x > lb.min.x + E) below ? decide('x-', w, wb, wz, ovZ) : (trim['x-'] = Math.max(trim['x-'], wb.max.x));
       }
       // pared a lo largo de X (fina en Z), en el borde de delante o detrás
       if (wz <= 0.8 && ovX >= 0.5) {
         const wc = (wb.min.z + wb.max.z) / 2;
-        if (wc > cz && wb.max.z > lb.max.z - E && wb.min.z < lb.max.z - E) z1 = Math.min(z1, wb.min.z);
-        else if (wc < cz && wb.min.z < lb.min.z + E && wb.max.z > lb.min.z + E) z0 = Math.max(z0, wb.max.z);
+        if (wc > cz && wb.max.z > lb.max.z - E && wb.min.z < lb.max.z - E) below ? decide('z+', w, wb, wx, ovX) : (trim['z+'] = Math.min(trim['z+'], wb.min.z));
+        else if (wc < cz && wb.min.z < lb.min.z + E && wb.max.z > lb.min.z + E) below ? decide('z-', w, wb, wx, ovX) : (trim['z-'] = Math.max(trim['z-'], wb.max.z));
       }
     }
-    if (x0 === lb.min.x && x1 === lb.max.x && z0 === lb.min.z && z1 === lb.max.z) continue;
-    if (x1 - x0 < 0.5 || z1 - z0 < 0.5) continue;   // algo raro: mejor no tocar
-    // recorte: los vértices que quedan fuera se llevan a la cara de la pared
+    // lo que recorta gana a lo que alarga
+    const fin = {};
+    for (const k of Object.keys(lim)) fin[k] = trim[k] !== lim[k] ? trim[k] : ext[k];
+    if (Object.keys(lim).every((k) => fin[k] === lim[k])) continue;
+    if (fin['x+'] - fin['x-'] < 0.5 || fin['z+'] - fin['z-'] < 0.5) continue;   // algo raro: mejor no tocar
+    const move = (v, ax) => {
+      const lo = lim[ax + '-'], hi = lim[ax + '+'], nlo = fin[ax + '-'], nhi = fin[ax + '+'];
+      if (nhi > hi && v >= hi - 1e-3) v = nhi; else if (v > nhi) v = nhi;
+      if (nlo < lo && v <= lo + 1e-3) v = nlo; else if (v < nlo) v = nlo;
+      return v;
+    };
+    // recorte o alargue: los vértices del borde se llevan a la cara del muro
     for (const m of f.meshes) {
       const orig = m.geometry;
       const g = orig.clone();
@@ -527,7 +571,7 @@ export function fitFloorsToWalls(objects) {
       const p = g.attributes.position;
       for (let i = 0; i < p.count; i++) {
         _v.fromBufferAttribute(p, i).applyMatrix4(_m);
-        const nx = Math.min(x1, Math.max(x0, _v.x)), nz = Math.min(z1, Math.max(z0, _v.z));
+        const nx = move(_v.x, 'x'), nz = move(_v.z, 'z');
         if (nx !== _v.x || nz !== _v.z) { _v.x = nx; _v.z = nz; _v.applyMatrix4(_mi); p.setXYZ(i, _v.x, _v.y, _v.z); }
       }
       p.needsUpdate = true;
@@ -537,6 +581,22 @@ export function fitFloorsToWalls(objects) {
       m.geometry = g;
     }
     trimmed++;
+  }
+  // muros tapados por un techo sin nada encima: se cortan por arriba hasta la cara de abajo del techo
+  for (const [w, top] of caps) {
+    if (!(top < w.world.max.y - 0.001) || top - w.world.min.y < 0.2) continue;
+    for (const m of w.meshes) {
+      let g = m.geometry;
+      if (!m.userData.egdFitOrig) { const orig = g; g = orig.clone(); m.userData.egdFitOrig = orig; orig.dispose(); m.geometry = g; }
+      _mi.copy(m.matrixWorld).invert();
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        _v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+        if (_v.y > top) { _v.y = top; _v.applyMatrix4(_mi); p.setXYZ(i, _v.x, _v.y, _v.z); }
+      }
+      p.needsUpdate = true;
+      g.computeBoundingBox(); g.computeBoundingSphere();
+    }
   }
   return trimmed;
 }
