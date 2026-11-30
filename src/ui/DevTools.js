@@ -24,7 +24,7 @@ function fuzzy(q, text) {
 
 const SHORTCUTS = [
   ['Ctrl+K', 'Paleta de comandos'], ['Ctrl+S', 'Guardar'], ['Ctrl+Shift+S', 'Guardar como'], ['Ctrl+Z / Ctrl+Y', 'Deshacer / Rehacer'],
-  ['F5', 'Jugar / parar'], ['F3', 'Monitor de rendimiento'], ['Ctrl+Shift+P', 'Problemas del proyecto'], ['F1', 'Atajos de teclado'],
+  ['F5', 'Jugar / parar'], ['F3', 'Monitor de rendimiento'], ['Ctrl+Shift+P', 'Problemas del proyecto'], ['F1', 'Centro de ayuda'],
   ['W / E / R', 'Mover / Rotar / Escalar (Escena)'], ['F', 'Enfocar la selección'], ['Ctrl+D', 'Duplicar'], ['Supr', 'Borrar'],
 ];
 
@@ -53,7 +53,9 @@ function commandList(app) {
   add('Herramientas', '📊', 'Monitor de rendimiento', () => toggleStats(app), 'F3');
   add('Herramientas', '🩺', 'Problemas del proyecto', () => openProblems(app), 'Ctrl+Shift+P');
   add('Herramientas', '🧾', 'Consola', click('btn-console'));
-  add('Ayuda', '⌨', 'Atajos de teclado', () => openShortcuts(), 'F1');
+  add('Ayuda', '❓', 'Centro de ayuda', () => import('./HelpCenter.js').then((m) => m.openHelp(app)), 'F1');
+  add('Ayuda', '✅', 'Primeros pasos (guía)', () => import('./HelpCenter.js').then((m) => m.startOnboarding(app, true)));
+  add('Ayuda', '⌨', 'Atajos de teclado', () => openShortcuts());
   add('Ayuda', '⬇', 'Buscar actualizaciones', () => { app.updates?.check(); app.updates?.open(); });
   // contenido del proyecto
   const P = app.project || {};

@@ -6,6 +6,11 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- ☀️ **Luz y reflejos del cielo (IBL)**: el cielo ilumina y se refleja en los materiales según la hora y el clima. Metales, plásticos y superficies brillantes ya no salen planos u oscuros. Se puede desactivar en 🖥 Gráficos.
+- ❓ **Centro de ayuda** (F1 o ❓ arriba): guía «Tu primer juego en 7 pasos», qué hace cada editor, palabras que verás, preguntas frecuentes y atajos, con buscador.
+- ✅ **Primeros pasos**: la primera vez aparece una lista que se marca sola mientras aprendes (terreno, objetos, jugar, personaje, micro-código, IA, guardar), con botones para ir a cada sitio.
+
+### Anteriores (v0.1.25)
 - ⬇ **Actualizaciones automáticas**: la app comprueba al abrirse (y cada 4 horas) si hay una versión nueva en GitHub y te avisa. El botón **⬇ azul** de arriba a la derecha te pregunta si quieres actualizar: se descarga, se comprueba y se instala sola, y la app se vuelve a abrir actualizada. Antes de reiniciar te pregunta por los cambios sin guardar.
   - **Instalador**: se instala en silencio. Si eliges «Más tarde», se instala al cerrar la app.
   - **Portable**: se descarga el .exe nuevo junto al actual y se abre en su lugar.

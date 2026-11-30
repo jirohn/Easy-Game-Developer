@@ -1,6 +1,7 @@
 // Cielo, niebla, luces y hora del día (con ciclo día/noche opcional)
 // world.time: hora (0-24, por defecto 13) · world.dayCycle: el tiempo pasa solo · world.dayMinutes: minutos reales por día
 import * as THREE from 'three';
+import { getGraphics } from './Graphics.js';
 
 const C = (h) => new THREE.Color(h);
 // colores del cielo a lo largo del día
@@ -9,6 +10,32 @@ const SUN_DAY = C('#fff4e0'), SUN_LOW = C('#ffb070'), MOON = C('#9fb6ff');
 // colores que mezcla el clima (nublado, tormenta, destello de rayo)
 const CLOUD_SKY = C('#8794a2'), STORM_SKY = C('#46515e'), FLASH_SKY = C('#ffffff');
 const _sky = new THREE.Color(), _fog = new THREE.Color();
+
+// ---------- Iluminación por imagen (IBL) ----------
+// Un cielo pequeño (degradado + sol) que sigue la hora y el clima se convierte en un mapa de entorno (PMREM):
+// los materiales PBR reciben luz de todo el cielo y reflejan el cielo y el sol (metales, agua, superficies brillantes).
+// Solo se rehace cuando los colores o el sol cambian de verdad, y como mucho unas pocas veces por segundo.
+const IBL_VS = `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const IBL_FS = `uniform vec3 top, horizon, ground, sunColor, sunDir; uniform float sunPower; varying vec3 vDir;
+void main(){
+  vec3 d = normalize(vDir);
+  float h = d.y;
+  vec3 c = h > 0.0 ? mix(horizon, top, pow(smoothstep(0.0, 0.85, h), 0.7)) : mix(horizon, ground, smoothstep(0.0, 0.35, -h));
+  float s = max(dot(d, normalize(sunDir)), 0.0);
+  c += sunColor * (pow(s, 900.0) * 18.0 + pow(s, 24.0) * 0.55) * sunPower;
+  gl_FragColor = vec4(c, 1.0);
+}`;
+function makeIBL() {
+  const uniforms = {
+    top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, ground: { value: new THREE.Color() },
+    sunColor: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunPower: { value: 1 },
+  };
+  const scene = new THREE.Scene();
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({ uniforms, vertexShader: IBL_VS, fragmentShader: IBL_FS, side: THREE.BackSide, depthWrite: false })));
+  return { scene, uniforms, gens: new WeakMap(), rt: null, key: '', last: 0, dirty: true };
+}
+const _t1 = new THREE.Color(), _t2 = new THREE.Color();
+const colorKey = (c) => `${(c.r * 64) | 0},${(c.g * 64) | 0},${(c.b * 64) | 0}`;
 
 export const DAY_DEFAULTS = { time: 13, dayCycle: false, dayMinutes: 12, sunrise: 6.5, sunset: 20 };
 
@@ -39,8 +66,9 @@ export function setupEnvironment(scene, world, parent = scene) {
   stars.onBeforeRender = (r, s, cam) => { stars.position.copy(cam.position); stars.scale.setScalar(Math.min(cam.far * 0.9, 900)); stars.updateMatrixWorld(); };
   group.add(stars);
 
+  const ibl = makeIBL();
   // el clima escribe aquí; setTime() lo mezcla sin quitarle el control a día/noche
-  const env = { group, hemi, sun, stars, nightK: 0, time: 13, world, weather: { rain: 0, clouds: 0, sun: 0, haze: 0, wind: 0, flash: 0 } };
+  const env = { ibl, group, hemi, sun, stars, nightK: 0, time: 13, world, weather: { rain: 0, clouds: 0, sun: 0, haze: 0, wind: 0, flash: 0 } };
   let base = null;
 
   // pone la hora (0-24): sol, luna, colores del cielo y de la niebla, estrellas
@@ -79,7 +107,9 @@ export function setupEnvironment(scene, world, parent = scene) {
       sun.color.copy(MOON);
       sun.intensity = Math.max(0, base.sun * 0.12 * (1 - clouds * 0.5) + flash * base.sun * 0.3);
     }
-    hemi.intensity = Math.max(0, base.ambient * (0.22 + 0.78 * dayK) * (1 - clouds * 0.35 + sunBonus * 0.12) + flash * base.ambient * 0.25);
+    env._hemiBase = Math.max(0, base.ambient * (0.22 + 0.78 * dayK) * (1 - clouds * 0.35 + sunBonus * 0.12) + flash * base.ambient * 0.25);
+    // con IBL el cielo ya ilumina: la luz hemisférica se queda en un relleno suave
+    hemi.intensity = env._hemiBase * (getGraphics().ibl !== false ? 0.45 : 1);
     hemi.color.set('#ffffff').lerp(MOON, env.nightK * 0.7);
     _sky.copy(base.sky).lerp(DUSK_SKY, lowK * 0.55).lerp(NIGHT_SKY, env.nightK);
     if (clouds) _sky.lerp(CLOUD_SKY, clouds * 0.82);
@@ -95,6 +125,18 @@ export function setupEnvironment(scene, world, parent = scene) {
         scene.fog.far = base.fogFar * (1 - thick * 0.62);
       }
     }
+    // colores del entorno para la IBL (cielo arriba, horizonte con la niebla, suelo con el color de la luz de abajo)
+    const U = ibl.uniforms;
+    U.top.value.copy(_sky).multiplyScalar(0.85 + 0.15 * dayK);
+    U.horizon.value.copy(_fog.copy(_sky).lerp(NIGHT_FOG, env.nightK * 0.4)).lerp(_t1.set('#ffffff'), 0.12 * dayK * (1 - clouds));
+    U.ground.value.copy(hemi.groundColor).multiplyScalar(0.35 + 0.65 * dayK);
+    U.sunColor.value.copy(sun.color);
+    U.sunDir.value.copy(sun.position).normalize();
+    U.sunPower.value = dayK * (1 - clouds * 0.85) * (1 - rain * 0.5);
+    // la intensidad del entorno sigue al día; la luz hemisférica baja para no iluminar dos veces
+    env.iblIntensity = (0.18 + 0.82 * dayK) * (1 - clouds * 0.25) * (base.ambient ?? 1);
+    const key = colorKey(U.top.value) + colorKey(U.horizon.value) + colorKey(U.ground.value) + colorKey(U.sunColor.value) + ((U.sunPower.value * 20) | 0) + ':' + U.sunDir.value.toArray().map((v) => (v * 30) | 0).join(',');
+    if (key !== ibl.key) { ibl.key = key; ibl.dirty = true; }
     if (env.fogLocked) return;
     starMat.opacity = Math.max(0, env.nightK * 1.1 - 0.1) * (1 - clouds * 0.9 - rain * 0.25);
     stars.visible = starMat.opacity > 0.01;
@@ -124,10 +166,41 @@ export function setupEnvironment(scene, world, parent = scene) {
     setTime(env._ownTime);
   };
 
+  // Antes de dibujar la escena: aplica (o rehace) la IBL con el renderer que la está dibujando
+  const prevBefore = scene.onBeforeRender;
+  scene.onBeforeRender = function (renderer, sc, cam, target) {
+    prevBefore?.call(this, renderer, sc, cam, target);
+    const on = getGraphics().ibl !== false && !env.fogLocked;
+    if (!on) {
+      if (scene.environment === ibl.rt?.texture) scene.environment = null;
+      hemi.intensity = env._hemiBase ?? hemi.intensity;
+      return;
+    }
+    const now = performance.now();
+    if ((ibl.dirty || !ibl.rt) && now - ibl.last > 250 && !ibl.busy) {
+      ibl.busy = true;
+      try {
+        let gen = ibl.gens.get(renderer);
+        if (!gen) { gen = new THREE.PMREMGenerator(renderer); ibl.gens.set(renderer, gen); }
+        const old = ibl.rt;
+        ibl.rt = gen.fromScene(ibl.scene, 0, 0.1, 100, { size: 128 });
+        old?.dispose();
+        ibl.dirty = false; ibl.last = now;
+      } catch (e) { console.warn('IBL:', e); }
+      ibl.busy = false;
+    }
+    if (env._hemiBase != null) hemi.intensity = env._hemiBase * 0.45;
+    if (ibl.rt) {
+      scene.environment = ibl.rt.texture;
+      scene.environmentIntensity = env.iblIntensity ?? 1;
+    }
+  };
+
   env.apply = apply;
   env.setTime = (h) => { env._ownTime = h; setTime(h); };
   env.applyWeather = () => { if (base && !env.fogLocked) setTime(env.time); };
   env.update = update;
+  env.dispose = () => { ibl.rt?.dispose(); ibl.rt = null; if (scene.onBeforeRender && prevBefore !== undefined) scene.onBeforeRender = prevBefore; };
   apply(world);
   return env;
 }

@@ -27,6 +27,7 @@ import { openAISettings } from './ui/AIDialog.js';
 import { openGitHubDialog } from './ui/GitHubDialog.js';
 import { projectWindow, askUnsaved } from './ui/ProjectWindow.js';
 import { UpdateUI } from './ui/UpdateUI.js';
+import { openHelp, maybeStartOnboarding, startOnboarding } from './ui/HelpCenter.js';
 import { openCommandPalette, toggleStats, statsWanted, openProblems, checkProject, openShortcuts } from './ui/DevTools.js';
 
 const $ = (s) => document.querySelector(s);
@@ -107,6 +108,8 @@ class App {
     if (statsWanted()) toggleStats(this);
     // aviso de versión nueva y botón ⬇ de actualizar
     this.updates = new UpdateUI(this);
+    // la primera vez: guía de «Primeros pasos»
+    maybeStartOnboarding(this);
     this.switchTab('scene');
     this.log('Easy Game Developer listo. Proyecto: ' + this.project.name);
     // Modelos 3D: se cargan en segundo plano y el editor activo se refresca al terminar
@@ -720,6 +723,7 @@ class App {
     $('#btn-ai').onclick = () => openAISettings();
     $('#btn-gfx').onclick = () => this.openGraphics();
     $('#btn-palette').onclick = () => openCommandPalette(this);
+    $('#btn-help').onclick = () => openHelp(this);
     $('#btn-gallery').onclick = () => { $('#topbar').classList.remove('menu-open'); openGalleryDialog(this); };
     // F11 en el juego: pantalla completa dedicada (solo el juego, sin el editor)
     window.addEventListener('keydown', (e) => {
@@ -815,7 +819,7 @@ class App {
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK') { e.preventDefault(); return openCommandPalette(this); }
       if (e.ctrlKey && e.shiftKey && e.code === 'KeyP') { e.preventDefault(); return openProblems(this); }
       if (e.code === 'F3') { e.preventDefault(); return toggleStats(this); }
-      if (e.code === 'F1' && !typing) { e.preventDefault(); return openShortcuts(); }
+      if (e.code === 'F1') { e.preventDefault(); return openHelp(this); }
       if (e.code === 'F5') { e.preventDefault(); return this.playing ? this.stopPlay() : this.play(); }
       if (this.playing || typing) return;
       if (e.ctrlKey && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? this.redo() : this.undo(); }

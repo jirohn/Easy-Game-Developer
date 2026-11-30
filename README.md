@@ -294,3 +294,8 @@ Un modelo con **todo lo suyo** en un solo archivo: tipo, altura, escala, orienta
 
 - `updater.js` (proceso principal): consulta `releases/latest` de GitHub al abrir y cada 4 h. Instalador → `electron-updater` (usa `latest.yml` y el `.blockmap` que sube el workflow; instala en silencio y reinicia). Portable → descarga el `-Portable.exe` nuevo junto al actual y lo abre. Desde el código (INICIAR.bat) → abre la página de la versión.
 - `src/ui/UpdateUI.js`: aviso de versión nueva, botón ⬇ azul arriba a la derecha y ventana con notas, progreso y «Reiniciar y actualizar». En Android/web consulta GitHub directamente.
+
+## Luz del cielo y ayuda para principiantes (v0.1.26)
+
+- **IBL**: `Environment.js` genera un cielo (degradado + sol) que sigue la hora y el clima y lo convierte en `scene.environment` con `PMREMGenerator` (128 px, solo cuando cambia, máx. 4 veces/s). Opción `ibl` en Gráficos.
+- **Ayuda**: `src/ui/HelpCenter.js` (artículos en `ARTICLES`, fácil de ampliar) y la guía de Primeros pasos, que detecta el progreso comparando el proyecto con cómo estaba al empezar.
