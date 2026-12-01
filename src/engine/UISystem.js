@@ -77,7 +77,7 @@ export function defaultUI(title = 'Mi juego') {
 }
 
 export function defaultApp(title = 'Mi juego') {
-  return { title, icon: null, iconBg: '#0b1d2a', splash: { enabled: true, bg: '#0b1d2a', image: null, text: title, textColor: '#ffd34d', duration: 2, showBar: true } };
+  return { title, icon: null, iconBg: '#0b1d2a', splash: { enabled: true, bg: '#0b1d2a', bgImage: null, image: null, text: title, textColor: '#ffd34d', duration: 2, showBar: true, barColor: '', loadingText: 'Cargando…', showStatus: true, tips: '' } };
 }
 
 // Icono del juego: imagen subida (recortada en cuadrado) o fondo + emoji/iniciales. Devuelve un canvas.

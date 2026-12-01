@@ -112,6 +112,9 @@ const HUD_CSS = `
 .egd-splash h1{margin:0;font-size:6vh;text-align:center;padding:0 4vw}
 .egd-splash .bar{width:min(50vw,420px);height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden}
 .egd-splash .bar i{display:block;height:100%;width:0;background:currentColor;transition:width .3s}
+.egd-splash{background-size:cover;background-position:center}
+.egd-splash .st{font-size:2.2vh;opacity:.85;min-height:2.6vh;text-align:center;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.egd-splash .tip{position:absolute;bottom:6vh;left:8vw;right:8vw;text-align:center;font-size:2vh;opacity:.75;font-style:italic;text-shadow:0 1px 3px rgba(0,0,0,.6)}
 .egd-hidden{display:none!important}
 .egd-play canvas{touch-action:none}
 .egd-touch{position:absolute;inset:0;pointer-events:none;display:none}
@@ -385,24 +388,38 @@ export class PlayMode {
     const splash = this._showSplash();
     const t0 = performance.now();
     const splashCfg = this.project.app?.splash || {};
-    const usingSplash = !this.opts.skipSplash && splashCfg.enabled !== false;
+    const usingSplash = !this.opts.skipSplash && !this.opts.reloading && splashCfg.enabled !== false;   // al reiniciar: sin duración mínima
     const minTime = usingSplash ? (splashCfg.duration ?? 1.5) * 1000 : 0;
     // El editor deja preparados los modelos con sus propios objetos (a veces sin la
     // última pintura de zonas dinámicas). La partida trabaja sobre una copia del
     // proyecto: hay que prepararla de nuevo o la ropa/pelo se pierde al jugar.
     for (const m of this.project.models || []) ModelCache.invalidate(m.id);
     setPartBufferGetter(getBuffer);   // texturas de imagen de las shapes de 🧩 Parts
+    // progreso: modelos (personajes, objetos…) 0–60 %, imágenes y sonidos 60–70 %, mundo 70–80 %, gráficos 80–100 %
+    let mDone = 0, mTotal = 0, otherDone = 0;
+    const otherTotal = 1 + [this.project.audio.music, this.project.audio.menuMusic].filter(Boolean).length;
+    const report = () => {
+      const fm = mTotal ? mDone / mTotal : 1;
+      splash?.progress(0.6 * fm + 0.1 * (otherDone / otherTotal));
+      if (mTotal && mDone < mTotal) splash?.status(`Cargando personajes y modelos ${mDone}/${mTotal}…`);
+      else splash?.status('Cargando imágenes y sonidos…');
+    };
+    splash?.status('Cargando…');
     const tasks = [
-      ModelCache.prepareAll(this.project, getBuffer).catch((e) => this.log.warn('Modelos: ' + e.message)),
+      ModelCache.prepareAll(this.project, getBuffer, (d, n) => { mDone = d; mTotal = n; report(); }).catch((e) => this.log.warn('Modelos: ' + e.message)),
       this.ui.preloadImages(getBuffer),
       ...[this.project.audio.music, this.project.audio.menuMusic].filter(Boolean).map((r) => { const d = this.audio.find(r); return d && this.audio.ctx ? this.audio.buffer(d).catch(() => {}) : null; }),
     ];
-    let done = 0;
-    tasks.forEach((t) => Promise.resolve(t).then(() => { done++; splash?.progress(done / tasks.length); }));
+    tasks.slice(1).forEach((t) => Promise.resolve(t).then(() => { otherDone++; report(); }));
     Promise.all(tasks).then(() => new Promise((r) => setTimeout(r, Math.max(0, minTime - (performance.now() - t0))))).then(async () => {
       if (this.disposed) return;
+      splash?.status('Construyendo el mundo…');
+      splash?.progress(0.72);
+      await new Promise((r) => requestAnimationFrame(() => r()));   // que se vea el texto antes del trabajo pesado
       this._startWorld();
       try { await this._warmUp(); } catch (e) { console.warn('Precarga', e); }
+      if (splash) { try { await this._gpuWarm(splash); } catch (e) { console.warn('Gráficos', e); } }
+      if (this.disposed) return;
       splash?.hide();
       this._afterStart();
     });
@@ -479,14 +496,17 @@ export class PlayMode {
   }
 
   // Pantalla de carga (splash) configurable en la pestaña Interfaz
+  // Pantalla de carga: se queda hasta que el juego está listo de verdad (modelos, mundo y gráficos).
+  // Se configura en 🖼️ Interfaz → App: fondo, imagen de fondo, logo, textos, barra y consejos.
   _showSplash() {
-    if (this.opts.skipSplash) return null;
+    if (this.opts.skipSplash && !this.opts.reloading) return null;
     const cfg = this.project.app?.splash || {};
     if (cfg.enabled === false) return null;
     const el = document.createElement('div');
     el.className = 'egd-splash';
-    el.style.background = cfg.bg || '#0b1d2a';
+    el.style.backgroundColor = cfg.bg || '#0b1d2a';
     el.style.color = cfg.textColor || '#ffffff';
+    if (cfg.bgImage) this.getBuffer(cfg.bgImage).then((b) => { if (b) el.style.backgroundImage = `url(${URL.createObjectURL(new Blob([b]))})`; }).catch(() => {});
     if (cfg.image) {
       const img = document.createElement('img');
       this.getBuffer(cfg.image).then((b) => { img.src = URL.createObjectURL(new Blob([b])); }).catch(() => {});
@@ -497,12 +517,62 @@ export class PlayMode {
     bar.className = 'bar';
     bar.innerHTML = '<i></i>';
     if (cfg.showBar === false) bar.style.visibility = 'hidden';
+    if (cfg.barColor) bar.firstChild.style.background = cfg.barColor;
     el.append(bar);
+    const st = document.createElement('div');
+    st.className = 'st';
+    st.textContent = cfg.loadingText ?? 'Cargando…';
+    el.append(st);
+    const tips = String(cfg.tips || '').split('\n').map((t) => t.trim()).filter(Boolean);
+    if (tips.length) {
+      const tp = document.createElement('div');
+      tp.className = 'tip';
+      tp.textContent = '💡 ' + tips[Math.floor(Math.random() * tips.length)];
+      el.append(tp);
+    }
     this.root.append(el);
+    let shown = 0;
     return {
-      progress: (f) => { bar.firstChild.style.width = Math.round(f * 100) + '%'; },
+      // la barra nunca retrocede
+      progress: (f) => { shown = Math.max(shown, Math.min(1, f)); bar.firstChild.style.width = Math.round(shown * 100) + '%'; },
+      status: (t) => { st.textContent = cfg.showStatus === false ? (cfg.loadingText ?? 'Cargando…') : t; },
       hide: () => { el.style.opacity = '0'; setTimeout(() => el.remove(), 450); },
     };
+  }
+
+  // Sube a la tarjeta gráfica las texturas y prepara los materiales de todo el mundo antes de enseñarlo,
+  // para que al quitar la pantalla de carga no se vea el mundo congelado o a medias.
+  async _gpuWarm(splash, from = 0.8) {
+    const r = this.renderer;
+    if (!r || this.disposed) return;
+    const nextFrame = () => new Promise((res) => requestAnimationFrame(() => res(performance.now())));
+    splash?.status('Preparando los gráficos…');
+    const texs = new Set();
+    const addTex = (v) => { if (v?.isTexture && !v.isRenderTargetTexture && v.image) texs.add(v); };
+    this.scene.traverse((o) => {
+      const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      for (const m of mats) {
+        for (const k in m) addTex(m[k]);
+        if (m.uniforms) for (const u of Object.values(m.uniforms)) addTex(u?.value);
+      }
+    });
+    let i = 0;
+    for (const t of texs) {
+      try { r.initTexture(t); } catch { /* nada */ }
+      if (++i % 6 === 0) { splash?.progress(from + (0.97 - from) * 0.6 * (i / texs.size)); await nextFrame(); if (this.disposed) return; }
+    }
+    try { if (r.compileAsync) await r.compileAsync(this.scene, this.camera); else r.compile(this.scene, this.camera); } catch { /* nada */ }
+    splash?.progress(from + (0.97 - from) * 0.85);
+    // unos fotogramas de verdad detrás de la pantalla de carga, hasta que vayan fluidos (máx. 4 s)
+    let last = await nextFrame();
+    const t0 = last;
+    let smooth = 0;
+    while (smooth < 3 && last - t0 < 4000 && !this.disposed) {
+      const now = await nextFrame();
+      smooth = now - last < 120 ? smooth + 1 : 0;
+      last = now;
+    }
+    splash?.progress(1);
   }
 
   // Menú principal y HUD tras cargar
@@ -2705,7 +2775,7 @@ export class PlayMode {
   restart({ skipMenu = true } = {}) {
     const { container, source, opts } = this;
     this.dispose();
-    const pm = new PlayMode(container, source, { ...opts, skipMenu, skipSplash: true }).start();
+    const pm = new PlayMode(container, source, { ...opts, skipMenu, skipSplash: true, reloading: !opts.skipSplash || !!opts.reloading }).start();   // pantalla de carga sí, pero sin esperar
     opts.onRestart?.(pm);
     return pm;
   }

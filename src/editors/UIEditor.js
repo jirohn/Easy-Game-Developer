@@ -60,7 +60,7 @@ export class UIEditor {
   }
 
   async loadImages() {
-    const ids = new Set([this.appCfg.icon, this.appCfg.splash?.image]);
+    const ids = new Set([this.appCfg.icon, this.appCfg.splash?.image, this.appCfg.splash?.bgImage]);
     for (const s of this.ui.screens) { ids.add(s.bgImage); for (const e of s.elements) ids.add(e.image); }
     await Promise.all([...ids].filter((id) => id && !this.urls.has(id)).map(async (id) => {
       try {
@@ -242,11 +242,15 @@ export class UIEditor {
     C.append(el('div', { class: 'code-toolbar' }, el('strong', {}, '🚀 Icono y pantalla de carga')));
     const wrap = el('div', { class: 'ui-stage-wrap' });
     const stage = el('div', { class: 'ui-stage' });
-    const splash = el('div', { class: 'egd-splash', style: { background: sp.bg, color: sp.textColor, position: 'absolute', display: sp.enabled === false ? 'none' : '' } });
+    const bgi = sp.bgImage && this.image(sp.bgImage);
+    const splash = el('div', { class: 'egd-splash', style: { backgroundColor: sp.bg, backgroundImage: bgi ? `url(${bgi})` : '', backgroundSize: 'cover', backgroundPosition: 'center', color: sp.textColor, position: 'absolute', display: sp.enabled === false ? 'none' : '' } });
     const img = sp.image && this.image(sp.image);
     if (img) splash.append(el('img', { src: img, style: { maxWidth: '44%', maxHeight: '44%' } }));
     if (sp.text) splash.append(el('h1', { style: { fontSize: '7cqh' } }, sp.text));
-    if (sp.showBar) splash.append(el('div', { class: 'bar' }, el('i', { style: { width: '60%' } })));
+    if (sp.showBar !== false) splash.append(el('div', { class: 'bar' }, el('i', { style: { width: '60%', background: sp.barColor || '' } })));
+    splash.append(el('div', { style: { fontSize: '2.4cqh', opacity: 0.85 } }, sp.showStatus === false ? (sp.loadingText ?? 'Cargando…') : 'Cargando personajes y modelos 3/7…'));
+    const tip = String(sp.tips || '').split('\n').map((t) => t.trim()).find(Boolean);
+    if (tip) splash.append(el('div', { style: { position: 'absolute', bottom: '6%', left: '8%', right: '8%', textAlign: 'center', fontSize: '2.2cqh', opacity: 0.75, fontStyle: 'italic' } }, '💡 ' + tip));
     stage.style.containerType = 'size';
     stage.append(splash);
     wrap.append(stage);
@@ -273,11 +277,22 @@ export class UIEditor {
     R.append(section('Pantalla de carga (splash)', help("**Pantalla de carga (splash)**\nSección de configuración: Pantalla de carga (splash).\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-pantalla-de-carga-splash.gif"),
       check(sp.enabled !== false, (v) => { sp.enabled = v; up('Splash'); }, 'Mostrar pantalla de carga'),
       row('Fondo', color(sp.bg, (v) => { sp.bg = v; up('Splash'); })),
+      row('Imagen de fondo', button(sp.bgImage ? 'Cambiar' : 'Elegir', () => this.pickImage((id) => { sp.bgImage = id; up('Splash'); }), 'small'), sp.bgImage ? button('Quitar', () => { sp.bgImage = null; up('Splash'); }, 'small') : null),
       row('Imagen', button(sp.image ? 'Cambiar' : 'Elegir (logo)', () => this.pickImage((id) => { sp.image = id; up('Splash'); }), 'small'), sp.image ? button('Quitar', () => { sp.image = null; up('Splash'); }, 'small') : null),
       row('Texto', text(sp.text, (v) => { sp.text = v; up('Splash'); })),
       row('Color texto', color(sp.textColor, (v) => { sp.textColor = v; up('Splash'); })),
       row('Duración mín.', slider(sp.duration, (v, d) => { sp.duration = v; if (d) up('Splash'); }, { min: 0, max: 6, step: 0.5 })),
-      check(sp.showBar, (v) => { sp.showBar = v; up('Splash'); }, 'Barra de carga'),
+      check(sp.showBar !== false, (v) => { sp.showBar = v; up('Splash'); }, 'Barra de carga'),
+      row('Color barra', color(sp.barColor || sp.textColor, (v) => { sp.barColor = v; up('Splash'); })),
+      row('Texto de carga', text(sp.loadingText ?? 'Cargando…', (v) => { sp.loadingText = v; up('Splash'); })),
+      check(sp.showStatus !== false, (v) => { sp.showStatus = v; up('Splash'); }, 'Mostrar qué se está cargando (personajes, mundo, gráficos…)'),
+      row('Consejos', (() => {
+        const t = el('textarea', { rows: 3, placeholder: 'Un consejo por línea; sale uno al azar', style: { width: '100%' } });
+        t.value = sp.tips || '';
+        t.addEventListener('change', () => { sp.tips = t.value; up('Splash'); });
+        return t;
+      })()),
+      hint('La pantalla de carga se queda hasta que el juego está listo de verdad: personajes y modelos cargados, mundo construido y gráficos preparados en la tarjeta gráfica. Sale también al reiniciar o volver al menú.'),
       hint('Viene activada por defecto: mientras se carga, se preparan también las gotas, los charcos, las ondas y el mojado, para que el juego no se congele al entrar en contacto con el agua por primera vez. Desactívala solo si quieres arrancar sin espera. En Android también se usa como pantalla de arranque.')));
     // indicador de acción (rombo de las puertas de los vehículos)
     a.action ??= { shape: 'diamond', color: '#ffffff', textColor: '#ffffff', size: 14, key: 'E', showKey: true, text: 'Entrar', image: null };

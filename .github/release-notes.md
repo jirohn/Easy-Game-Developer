@@ -6,6 +6,10 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- ⏳ **Pantalla de carga de verdad**: se queda hasta que el juego está listo (personajes y modelos cargados, mundo construido y texturas y materiales preparados en la tarjeta gráfica), así ya no se ve el mundo 3D congelado o a medias. Muestra qué está cargando («Cargando personajes y modelos 3/7…», «Construyendo el mundo…», «Preparando los gráficos…») y sale también al reiniciar o volver al menú.
+  - Configurable en 🖼️ Interfaz → App: imagen de fondo a pantalla completa, logo, título, color de la barra, texto de carga, mostrar o no qué se carga y **consejos** (uno por línea, sale uno al azar).
+
+### Anteriores (v0.1.46)
 - 🎬 **En las cinemáticas no se vuelve nada semitransparente**: las paredes que tapan al jugador solo se aclaran mientras juegas, no en cinemáticas (aunque la cámara siga al jugador), menús ni pausa.
 
 ### Anteriores (v0.1.45)

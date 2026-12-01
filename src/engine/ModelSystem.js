@@ -790,7 +790,7 @@ class ModelCacheClass extends Emitter {
     return p;
   }
 
-  async prepareAll(project, getBuffer) {
+  async prepareAll(project, getBuffer, onProgress = null) {
     this.setLibrary(project.animations);
     const ids = new Set();
     const addModel = (ov) => { if (ov?.modelId) ids.add(ov.modelId); };
@@ -810,9 +810,12 @@ class ModelCacheClass extends Emitter {
       }
     }
     const out = [];
-    for (const id of ids) {
-      const m = (project.models || []).find((x) => x.id === id);
-      if (m?.assetId) out.push(this.prepare(m, getBuffer, project.assets).catch((e) => console.warn('Modelo no cargado', m.name, e)));
+    const list = [...ids].map((id) => (project.models || []).find((x) => x.id === id)).filter((m) => m?.assetId);
+    let done = 0;
+    onProgress?.(0, list.length, null);
+    for (const m of list) {
+      out.push(this.prepare(m, getBuffer, project.assets).catch((e) => console.warn('Modelo no cargado', m.name, e))
+        .finally(() => { done++; onProgress?.(done, list.length, m); }));
     }
     await Promise.all(out);
   }
