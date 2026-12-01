@@ -6,6 +6,11 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🧱 **Editar varias piezas modulares a la vez**: selecciona varias del mismo tipo y en «🧱 Pieza modular» cambias a la vez variante, relleno al escalar, trozos 2×2 / mitades, rompible y ajustar a la rejilla.
+- 🧩 **Decorar piezas con shapes propias**: en el editor de Parts cada shape (+ Caja, + Cilindro…) puede tener su propio material, color, textura (presets o una imagen tuya), repetición, rugosidad y metal. Ejemplo: el pasamanos de metal de una barandilla de madera.
+  - Los cutters también recortan esas shapes; se puede desactivar con «Le afectan los cutters».
+
+### Anteriores (v0.1.37)
 - 🏷 **Logo sin «1.0 Alpha» pintado; la versión real se escribe debajo por código**:
   - En la barra de arriba, en la ventana de inicio y en Abrir proyecto.
   - En la ilustración de inicio, el texto pintado se cubre con la versión correcta.

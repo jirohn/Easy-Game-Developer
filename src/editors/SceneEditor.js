@@ -653,37 +653,48 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
   }
 
   // Trozos de una pieza (2×2): se pueden quitar como en Fortnite. Arriba/abajo en muros; +Z/−Z en suelos y tejados.
-  cellsEditor(ent, commit) {
-    const wallLike = SPLIT_PIECES[ent.piece] === 'xy';
-    const cells = () => (ent.cells ? ent.cells.map(Boolean) : [true, true, true, true]);
-    const set = (c, label) => {
-      if (!c.some(Boolean)) return this.app.toast('Tiene que quedar al menos un trozo');
-      if (c.every(Boolean)) delete ent.cells; else ent.cells = c;
+  // Trozos de una o varias piezas a la vez (2×2). Con varias: un trozo «a rayas» está puesto solo en algunas.
+  cellsEditor(target, commit) {
+    const ents = Array.isArray(target) ? target : [target];
+    const wallLike = SPLIT_PIECES[ents[0].piece] === 'xy';
+    const cellsOf = (e) => (e.cells ? e.cells.map(Boolean) : [true, true, true, true]);
+    const state = (q) => { const v = ents.map((e) => cellsOf(e)[q]); return v.every(Boolean) ? 'on' : v.some(Boolean) ? 'mixed' : 'off'; };
+    const setAll = (fn, label) => {
+      let skipped = 0;
+      for (const e of ents) {
+        const c = fn(cellsOf(e));
+        if (!c.some(Boolean)) { skipped++; continue; }
+        if (c.every(Boolean)) delete e.cells; else e.cells = c;
+      }
+      if (skipped) this.app.toast(ents.length > 1 ? `${skipped} pieza(s) se quedarían sin trozos: esas no se tocan` : 'Tiene que quedar al menos un trozo');
+      if (skipped === ents.length) return;
       commit(label);
       this.renderInspector();
     };
-    const cur = cells();
     const cell = (q) => {
+      const st = state(q);
+      const bg = st === 'on' ? '#c9a46a' : st === 'mixed' ? 'repeating-linear-gradient(45deg,#c9a46a 0 5px,transparent 5px 10px)' : 'transparent';
       const b = el('button', {
-        class: 'cell-btn' + (cur[q] ? ' on' : ''),
-        title: cur[q] ? 'Quitar este trozo' : 'Volver a poner este trozo',
-        style: `width:44px;height:${wallLike ? 34 : 44}px;border-radius:4px;border:1px solid #3a4658;cursor:pointer;background:${cur[q] ? '#c9a46a' : 'transparent'};${cur[q] ? '' : 'border-style:dashed;'}`,
+        class: 'cell-btn' + (st === 'on' ? ' on' : ''),
+        title: st === 'on' ? 'Quitar este trozo' : st === 'mixed' ? 'Puesto solo en algunas: pulsa para ponerlo en todas' : 'Volver a poner este trozo',
+        style: `width:44px;height:${wallLike ? 34 : 44}px;border-radius:4px;border:1px solid #3a4658;cursor:pointer;background:${bg};${st === 'off' ? 'border-style:dashed;' : ''}`,
       });
-      b.onclick = () => { const c = cells(); c[q] = !c[q]; set(c, c[q] ? 'Poner trozo' : 'Quitar trozo'); };
+      b.onclick = () => { const nv = state(q) !== 'on'; setAll((c) => { c[q] = nv; return c; }, nv ? 'Poner trozo' : 'Quitar trozo'); };
       return b;
     };
     const grid = el('div', { style: 'display:grid;grid-template-columns:44px 44px;gap:3px;padding:4px;background:#121821;border-radius:6px;width:max-content' },
       cell(2), cell(3), cell(0), cell(1));
-    const keep = (qs) => () => set([0, 1, 2, 3].map((q) => qs.includes(q)), 'Partir pieza');
+    const keep = (qs) => () => setAll(() => [0, 1, 2, 3].map((q) => qs.includes(q)), 'Partir pieza');
+    const many = ents.length > 1;
     return el('div', {},
-      row(wallLike ? 'Trozos (de frente)' : 'Trozos (desde arriba, +Z arriba)', grid),
+      row((wallLike ? 'Trozos (de frente)' : 'Trozos (desde arriba, +Z arriba)') + (many ? ` · ${ents.length} piezas` : ''), grid),
       el('div', { class: 'btn-row' },
         button(wallLike ? 'Mitad de abajo' : 'Mitad −Z', keep([0, 1]), 'small'),
         button(wallLike ? 'Mitad de arriba' : 'Mitad +Z', keep([2, 3]), 'small'),
         button('Mitad izquierda', keep([0, 2]), 'small'),
         button('Mitad derecha', keep([1, 3]), 'small'),
-        ent.cells ? button('Entera', keep([0, 1, 2, 3]), 'small') : null),
-      hint('Pulsa un trozo para quitarlo o ponerlo. Lo que queda sigue encajando en la rejilla con el resto de piezas; en suelos y tejados sirve para dejar huecos de escalera.'));
+        ents.some((e) => e.cells) ? button(many ? 'Enteras' : 'Entera', keep([0, 1, 2, 3]), 'small') : null),
+      hint(many ? 'Se aplica a todas las piezas seleccionadas a la vez. A rayas: ese trozo está solo en algunas.' : 'Pulsa un trozo para quitarlo o ponerlo. Lo que queda sigue encajando en la rejilla con el resto de piezas; en suelos y tejados sirve para dejar huecos de escalera.'));
   }
 
   // Las paredes recortan el borde de los suelos (como un cutter). Se recalcula si se mueve, añade o borra una pieza.
@@ -2068,11 +2079,32 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
       const numRow = (label, get, set, opts) => row(label, mixedNum(ents, get, set, opts));
       if (only('primitive')) R.append(section('■ Primitivas', help("**Primitivas (selección)**\nAjustes específicos para los objetos de tipo primitiva dentro de tu selección.\n\n**Qué puedes editar**\n- Parámetros propios de la forma/primitiva según el tipo.\n- Propiedades visuales o de tamaño aplicables a esas primitivas.\n\n**Consejo**\nSi mezclas tipos distintos en la selección, esta sección solo afecta a las primitivas seleccionadas.", "assets/hints/scene-inspector-primitives.gif"),
         selRow('Forma', SHAPES, (x) => x.shape, (v) => setEach((x) => { x.shape = v; }, 'Forma de la selección', true))));
-      if (only('build')) R.append(section('🧱 Construcción modular', help("**Construcción modular (selección)**\nAjustes para piezas de construcción modular seleccionadas.\n\n**Qué puedes editar**\n- Propiedades de la pieza modular (material, comportamiento de rotura, opciones de construcción según pieza).\n- Ajustes comunes a todas las piezas modulares seleccionadas.\n\n**Consejo**\nUsa esta sección para cambiar en bloque materiales o comportamiento de varias piezas de una estructura.", "assets/hints/scene-inspector-build.gif"),
+      if (only('build')) R.append(section(`🧱 Pieza modular · ${ents.length} seleccionadas`, help("**Pieza modular (varias a la vez)**\nTodo lo que cambies aquí se aplica a todas las piezas seleccionadas: pieza, material, variante, relleno, trozos, rompible y ajuste a la rejilla. Si un valor sale «-», es que no todas lo tienen igual.\n\n**Qué puedes editar**\n- Propiedades de la pieza modular (material, comportamiento de rotura, opciones de construcción según pieza).\n- Ajustes comunes a todas las piezas modulares seleccionadas.\n\n**Consejo**\nUsa esta sección para cambiar en bloque materiales o comportamiento de varias piezas de una estructura.", "assets/hints/scene-inspector-build.gif"),
         selRow('Pieza', Object.entries(BUILD_PIECES).map(([k, v]) => [k, v.name]), (x) => x.piece, (v) => setEach((x) => { x.piece = v; syncBuildHealth(x); }, 'Pieza de la selección', true)),
         selRow('Material', Object.entries(BUILD_MATERIALS).map(([k, v]) => [k, v.name]), (x) => x.material, (v) => setEach((x) => { x.material = v; syncBuildHealth(x); }, 'Material de la selección', true)),
+        // variante (si todas usan la misma pieza de 🧩 Parts con variantes)
+        (() => {
+          const pid = ents[0].partId;
+          const part = pid && ents.every((x) => x.partId === pid) ? this.project.parts?.find((x) => x.id === pid) : null;
+          if (!part?.variants?.length) return null;
+          return selRow('Variante', [['', 'Aleatoria (por id)'], ...part.variants.map((v) => [v.id, v.name])], (x) => x.variant || '', (v) => setEach((x) => { x.variant = v; }, 'Variante de la selección', true));
+        })(),
+        selRow('Relleno al escalar', [['off', 'No (estirar)'], ['on', 'Sí (añadir Parts)']], (x) => (this.fillEnabled(x) ? 'on' : 'off'), (v) => { setEach((x) => { x.fillMode = v; }, 'Relleno de la selección'); this.drawFillCorners?.(); }),
+        selRow('Hacia', [['auto', 'Según el lado que agarres'], ['x', '→ +X'], ['-x', '← −X'], ['z', '+Z'], ['-z', '−Z'], ['y', '↑ +Y (apilar)']], (x) => x.fillDir || this.buildFillDir, (v) => setEach((x) => { x.fillDir = v; }, 'Dirección del relleno de la selección')),
+        // trozos 2×2: si todas son partibles y del mismo tipo de corte (muros con muros, suelos/tejados con suelos/tejados)
+        ents.every((x) => splittable(x)) && new Set(ents.map((x) => SPLIT_PIECES[x.piece])).size === 1
+          ? this.cellsEditor(ents, (label) => apply(label, true))
+          : (ents.some((x) => splittable(x)) ? hint('Para partir en trozos a la vez, selecciona solo muros o solo suelos/tejados.') : null),
         row('', mixedCheck(ents, (x) => x.breakable, (v) => setEach((x) => { x.breakable = v; syncBuildHealth(x); }, 'Rompible', true), 'Rompible')),
-        ents.some((x) => x.partId) ? row('', button('↺ Volver a la geometría original', () => setEach((x) => { delete x.partId; }, 'Geometría original', true), 'small', 'Deja de usar la definición de 🧩 Parts y recupera la pieza original')) : null));
+        (() => {
+          const hp = ents.filter((x) => x.breakable).map((x) => x.props.health || 0);
+          if (!hp.length) return hint('Irrompibles: ninguna arma las destruye.');
+          const lo = Math.min(...hp), hi = Math.max(...hp);
+          return hint(`Resistencia: ${lo === hi ? lo : `${lo}–${hi}`} de vida${hp.length < ents.length ? ` (${ents.length - hp.length} irrompibles)` : ''}.`);
+        })(),
+        el('div', { class: 'btn-row' },
+          button('Ajustar a la rejilla', () => setEach((x) => { const r = x.rotation[1]; x.position = snapPiece(x.piece, x.position[0], x.position[1], x.position[2], r); x.rotation = [0, Math.round(r / 90) * 90, 0]; }, 'Ajustar selección a la rejilla', true), 'small', 'Encaja todas las piezas seleccionadas en la rejilla'),
+          ents.some((x) => x.partId) ? button('↺ Volver a la geometría original', () => setEach((x) => { delete x.partId; }, 'Geometría original', true), 'small', 'Deja de usar la definición de 🧩 Parts y recupera la pieza original') : null)));
       if (only('model')) R.append(section('📦 Modelos 3D', help("**Modelos 3D (selección)**\nAjustes para entidades basadas en modelos 3D dentro de la selección.\n\n**Qué puedes editar**\n- Propiedades comunes de los modelos seleccionados.\n- Reemplazo o ajustes de modelo según las opciones disponibles.\n\n**Consejo**\nSi quieres cambiar el modelo en varios objetos a la vez, usa la sección de reemplazo de modelo en el inspector.", "assets/hints/scene-inspector-models.gif"),
         selRow('Modelo', (this.project.models || []).map((m) => [m.id, m.name]), (x) => x.modelId || '', (v) => setEach((x) => { x.modelId = v; }, 'Modelo de la selección', true)),
         selRow('Animación', [['', '— ninguna —'], ...Object.entries(ANIM_SLOTS)], (x) => x.anim || '', (v) => setEach((x) => { x.anim = v; }, 'Animación de la selección'))));

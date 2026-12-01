@@ -9,6 +9,12 @@ import { visibleBox } from './MeshCollider.js';
 import { ensureEmitter, createPartEmitters } from './ParticleSystem.js';
 import { clone, DEG, round, uid } from './utils.js';
 import { meshGeometry } from './ShapeEdit.js';
+import { textureFromRef } from './PrefabSystem.js';
+import { AssetStore } from './AssetStore.js';
+
+// De dónde salen las imágenes de las texturas de las shapes (en el juego exportado lo cambia PlayMode)
+let partGetBuffer = (id) => AssetStore.get(id);
+export function setPartBufferGetter(fn) { if (fn) partGetBuffer = fn; }
 
 export { PARTICLE_PRESETS, PARTICLE_SHAPES, newEmitter, migrateEmitter, createParticleEmitter, createPartEmitters, applyPreset } from './ParticleSystem.js';
 
@@ -474,7 +480,7 @@ export function clipPartModels(obj, part, { root = obj } = {}) {
   obj.updateMatrixWorld(true);
   const invObj = new THREE.Matrix4().copy(obj.matrixWorld).invert();
   const meshes = [];
-  root.traverse((o) => { if ((o.isMesh || o.isInstancedMesh) && o.userData.partModelShape) meshes.push(o); });
+  root.traverse((o) => { if ((o.isMesh || o.isInstancedMesh) && (o.userData.partModelShape || o.userData.partClip)) meshes.push(o); });
   for (const mesh of meshes) {
     if (mesh.isInstancedMesh) continue; // los modelos importados no usan instancing
     const toObj = new THREE.Matrix4().multiplyMatrices(invObj, mesh.matrixWorld);
@@ -569,16 +575,24 @@ export function buildPartObject(part, { editor = false, showCutters = false, mat
     if (s.cutter && !showCutters) continue;
     if (onlyCutters && !s.cutter) continue;
     if (s.kind === 'model' && !s.cutter) { g.add(buildModelShape(s)); continue; }
-    const usesHoles = s.cutter === false && (s.kind === 'box' || s.kind === 'plane');
+    // los cutters agujerean las cajas/planos al extrudir; el resto de shapes (cilindros, esferas, rampas…)
+    // se recortan después con la misma forma del hueco, salvo que la shape diga que no le afectan
+    const cuts = !s.cutter && s.noCut !== true && cutters.length > 0;
+    const usesHoles = cuts && (s.kind === 'box' || s.kind === 'plane');
     const geo = shapeGeometry(s, usesHoles ? cutters : []);
     const vp = part.materialProps || {};
+    // material y textura propios de la shape (p. ej. el pasamanos de metal de una barandilla de madera)
+    const own = !s.cutter && s.material && BUILD_MATERIALS[s.material];
+    const smat = own || mat;
+    const map = !s.cutter && s.texture ? textureFromRef(s.texture, partGetBuffer, s.repeat || 1) : null;
     const material = s.cutter
       ? new THREE.MeshBasicMaterial({ color: 0xff5454, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide })
       : new THREE.MeshStandardMaterial({
-        color: vp.color || s.color || mat.color,
-        roughness: vp.roughness ?? 0.82,
-        metalness: vp.metalness ?? (part.material === 'metal' ? 0.35 : 0.03),
-        emissive: vp.emissive || '#000000',
+        color: (own ? null : vp.color) || s.color || (map ? '#ffffff' : smat.color),
+        map,
+        roughness: s.roughness ?? (own ? null : vp.roughness) ?? 0.82,
+        metalness: s.metalness ?? (own ? null : vp.metalness) ?? ((own ? s.material : part.material) === 'metal' ? 0.35 : 0.03),
+        emissive: (own ? '' : vp.emissive) || '#000000',
         emissiveIntensity: vp.emissiveIntensity ?? 1,
       });
     const m = new THREE.Mesh(geo, material);
@@ -588,6 +602,7 @@ export function buildPartObject(part, { editor = false, showCutters = false, mat
     m.receiveShadow = !s.cutter;
     m.userData.solid = !s.cutter;
     m.userData.partShapeId = s.id;
+    if (cuts && !usesHoles && !s.mesh) m.userData.partClip = true;   // se recorta con los cutters (ver clipPartModels)
     g.add(m);
   }
   if (!onlyCutters && cutters.length) clipPartModels(g, part);

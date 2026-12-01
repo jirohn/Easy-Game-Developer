@@ -42,7 +42,7 @@ import { setupEnvironment } from './Environment.js';
 import { createEntity } from './ProjectData.js';
 import { clone, clamp, DEG, lerpAngle, disposeObject } from './utils.js';
 import { buildPieceObject, pieceSurface, fitFloorsToWalls, BUILD_MATERIALS, BUILD_PIECES, MODULE } from './BuildSystem.js';
-import { createPartEmitters, ensureProjectParts, resolvePart } from './PartSystem.js';
+import { createPartEmitters, ensureProjectParts, resolvePart , setPartBufferGetter } from './PartSystem.js';
 import { GRASS_UNIFORMS } from './GrassSystem.js';
 import { updateWet, updateSnow, drip, wettable, WET_SKY, WET_TIME } from './Wetness.js';
 import { refractable } from './Refraction.js';
@@ -391,6 +391,7 @@ export class PlayMode {
     // última pintura de zonas dinámicas). La partida trabaja sobre una copia del
     // proyecto: hay que prepararla de nuevo o la ropa/pelo se pierde al jugar.
     for (const m of this.project.models || []) ModelCache.invalidate(m.id);
+    setPartBufferGetter(getBuffer);   // texturas de imagen de las shapes de 🧩 Parts
     const tasks = [
       ModelCache.prepareAll(this.project, getBuffer).catch((e) => this.log.warn('Modelos: ' + e.message)),
       this.ui.preloadImages(getBuffer),

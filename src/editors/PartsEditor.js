@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { BUILD_MATERIALS } from '../engine/BuildSystem.js';
+import { TEXTURE_PRESETS } from '../engine/PrefabSystem.js';
+import { AssetStore } from '../engine/AssetStore.js';
 import {
   PART_SHAPES, newPart, newShape, newEmitter, defaultParts, newVariant,
   ensureProjectParts, syncBuildCatalog, buildPartObject, createPartEmitters,
@@ -628,7 +630,7 @@ export class PartsEditor {
         row('Posición', vec3(s.pos, (v) => { s.pos = v; this.changed('Mover shape'); }, { step: 0.25 })),
         row('Tamaño', vec3(s.size, (v) => { s.size = v; this.changed('Escalar shape'); }, { step: 0.25 })),
         row('Rotación', vec3(s.rot, (v) => { s.rot = v; this.changed('Girar shape'); }, { step: 15 })),
-        s.cutter ? hint('El cutter se aplica a las cajas/planos de esta pieza antes de extrudir: así se abren huecos para puertas y ventanas. En rojo translúcido se ve dónde recorta.') : row('Color propio', color(s.color || BUILD_MATERIALS[p.material].color, (v, done) => { s.color = v; if (done) this.changed('Color del shape'); })),
+        s.cutter ? hint('El cutter abre el hueco en todas las shapes de la pieza (cajas, planos, cilindros, rampas, modelos…): así se hacen puertas y ventanas. En rojo translúcido se ve dónde recorta.') : this.shapeLookRows(s, p),
         s.kind === 'model' ? null : el('div', {},
           row('Profundidad', num(this.extrudeDepth, (v) => { this.extrudeDepth = v; }, { step: 0.05, min: -10, max: 10 })),
           el('div', { class: 'btn-row' },
@@ -679,6 +681,45 @@ export class PartsEditor {
       if (label === 'Tamaño' && inputs.length === 3) inputs.forEach((i, k) => { if (document.activeElement !== i) i.value = round(s.size[k], 2); });
       if (label === 'Rotación' && inputs.length === 3) inputs.forEach((i, k) => { if (document.activeElement !== i) i.value = round(s.rot[k], 1); });
     }
+  }
+
+  // Aspecto propio de una shape: material, textura y color distintos de los de la pieza
+  // (p. ej. el pasamanos de metal de una barandilla de madera). Los cutters también la recortan.
+  shapeLookRows(s, p) {
+    const imgs = Object.entries(this.project.assets || {}).filter(([, a]) => /^(png|jpe?g|webp|gif)$/i.test(a?.ext || '')).map(([id, a]) => [id, '🖼 ' + (a.name || id)]);
+    const texOpts = [['', '— sin textura —'], ...Object.entries(TEXTURE_PRESETS).map(([k, v]) => [k, '🎨 ' + v]), ...imgs];
+    if (s.texture && !texOpts.some(([k]) => k === s.texture)) texOpts.push([s.texture, '🔗 ' + String(s.texture).slice(0, 30)]);
+    const pick = () => {
+      const i = el('input', { type: 'file', accept: 'image/*', style: { display: 'none' } });
+      i.onchange = async () => {
+        const f = i.files?.[0]; if (!f) return;
+        const id = uid('ast');
+        const buf = await f.arrayBuffer();
+        await AssetStore.put(id, buf);
+        this.project.assets ??= {};
+        this.project.assets[id] = { name: f.name, ext: (f.name.split('.').pop() || 'png').toLowerCase(), size: buf.byteLength };
+        s.texture = id;
+        this.changed('Textura del shape');
+        this.renderRight();
+      };
+      document.body.append(i); i.click(); setTimeout(() => i.remove(), 60000);
+    };
+    return el('div', {},
+      row('Material propio', select([['', `El de la pieza (${BUILD_MATERIALS[p.material]?.name || p.material})`], ...Object.entries(BUILD_MATERIALS).map(([k, v]) => [k, v.name])], s.material || '', (v) => {
+        if (v) s.material = v; else delete s.material;
+        delete s.color;
+        this.changed('Material del shape'); this.renderRight();
+      })),
+      row('Color propio', color(s.color || BUILD_MATERIALS[s.material || p.material].color, (v, done) => { s.color = v; if (done) this.changed('Color del shape'); })),
+      row('Textura', select(texOpts, s.texture || '', (v) => { if (v) s.texture = v; else delete s.texture; this.changed('Textura del shape'); this.renderRight(); })),
+      el('div', { class: 'btn-row' },
+        button('📂 Usar una imagen…', pick, 'small', 'Elige una imagen de tu ordenador como textura de esta shape'),
+        s.texture ? button('Quitar textura', () => { delete s.texture; this.changed('Quitar textura'); this.renderRight(); }, 'small') : null),
+      s.texture ? row('Repetir textura', num(s.repeat || 1, (v) => { s.repeat = Math.max(0.05, v); this.changed('Repetir textura'); }, { step: 0.25, min: 0.05, max: 50 })) : null,
+      row('Rugosidad', slider(s.roughness ?? 0.82, (v, done) => { s.roughness = v; if (done) this.changed('Rugosidad del shape'); }, { min: 0, max: 1, step: 0.01 })),
+      row('Metal', slider(s.metalness ?? ((s.material || p.material) === 'metal' ? 0.35 : 0.03), (v, done) => { s.metalness = v; if (done) this.changed('Metal del shape'); }, { min: 0, max: 1, step: 0.01 })),
+      row('', check(s.noCut !== true, (v) => { if (v) delete s.noCut; else s.noCut = true; this.changed(v ? 'Le afectan los cutters' : 'No le afectan los cutters'); }, 'Le afectan los cutters (huecos de puertas/ventanas)')),
+      hint('Con «+ Caja», «+ Cilindro»… añades shapes para decorar la pieza: un pasamanos, un marco, un zócalo… Cada una puede tener su propio material y textura.'));
   }
 
   addShape(kind) {
