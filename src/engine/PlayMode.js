@@ -1588,9 +1588,11 @@ export class PlayMode {
     const liquid = this.terrain.liquidAt(p.pos.x, p.pos.z);
     const inLiquid = liquid && p.pos.y < this.terrain.heightAt(p.pos.x, p.pos.z, { liquidSurface: true }) + 0.1;
     const running = k.has('ShiftLeft') || k.has('ShiftRight') || Math.hypot(tm.x, tm.y) > 0.93;
-    const speed = p.speed * (running ? 1.7 : 1) * (inLiquid ? liquid.speed || 0.6 : 1);
     // apuntando (clic derecho) o con arma de fuego: el personaje mira hacia la cámara y se mueve de lado (estrafe)
     const armed = this._armed();
+    // estado para las reglas de animación (sustituciones por condición: salud, movimiento…)
+    this.playerAnim?.setState?.({ health: p.health, maxHealth: p.maxHealth, moving, running, onGround: p.onGround, swimming: p.swimming || p.diving, armed });
+    const speed = p.speed * (running ? 1.7 : 1) * (inLiquid ? liquid.speed || 0.6 : 1) * (this.playerAnim?.speedMultiplier?.() ?? 1);
     // autogiro (ajuste de la escena): el personaje gira siempre con la cámara
     const autoTurn = !!this.project.player?.autoTurn && !this.story?.cin;
     const lockFacing = this.camMode !== 'top' && (autoTurn || this.camMode === 'first' || this.aiming || armed === 'gun');

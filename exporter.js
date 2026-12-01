@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const safeName = (s) => String(s || 'juego').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9-_ ]/g, '').trim().replace(/\s+/g, '-') || 'juego';
+const EGD_VERSION = (() => { try { return require('./package.json').version; } catch { return ''; } })();
 const slugOf = (name) => safeName(name).toLowerCase().replace(/[^a-z0-9]/g, '') || 'juego';
 
 // Archivos de three.js que necesita el motor (los copia scripts/copy-three.js tras "npm install")
@@ -260,13 +261,14 @@ function gameFiles({ json, name, assets, engineDir, includeSource = false, brand
 #egd-splash{position:fixed;inset:0;z-index:2147483000;background:radial-gradient(ellipse at 50% 42%,#18202c 0%,#07090d 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3.2vmin;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#cfd8e3;transition:opacity .6s ease;cursor:pointer;user-select:none}
 #egd-splash .made{font-size:clamp(11px,2.1vmin,18px);letter-spacing:.32em;text-transform:uppercase;opacity:0;animation:egdIn .7s ease .15s forwards}
 #egd-splash .egd{width:min(62vmin,420px);height:auto;opacity:0;transform:scale(.9);animation:egdIn .8s cubic-bezier(.2,.9,.3,1.2) .3s forwards;filter:drop-shadow(0 6px 22px rgba(0,0,0,.6))}
+#egd-splash .ver{margin-top:-2.4vmin;font-size:clamp(10px,1.7vmin,14px);font-weight:700;letter-spacing:.08em;color:#e8c48a;opacity:0;animation:egdIn .7s ease .5s forwards}
 #egd-splash .by{display:flex;align-items:center;gap:2vmin;font-size:clamp(10px,1.8vmin,15px);letter-spacing:.2em;text-transform:uppercase;color:#8d9aab;opacity:0;animation:egdIn .7s ease .9s forwards}
 #egd-splash .nir{height:min(22vmin,130px);width:auto}
 #egd-splash.out{opacity:0;pointer-events:none}
 @keyframes egdIn{to{opacity:1;transform:none}}</style>
 <script type="importmap">{"imports":{"three":"./lib/three/build/three.module.js","three/addons/":"./lib/three/addons/"}}</script>
 </head><body><div id="game"></div>
-<div id="egd-splash"><div class="made">Hecho con</div><img class="egd" src="egd-logo.png" alt="Easy Game Developer"><div class="by"><span>por</span><img class="nir" src="nir-logo.png" alt="Nerds in Room"></div></div>
+<div id="egd-splash"><div class="made">Hecho con</div><img class="egd" src="egd-logo.png" alt="Easy Game Developer"><div class="ver">v${EGD_VERSION} Alpha</div><div class="by"><span>por</span><img class="nir" src="nir-logo.png" alt="Nerds in Room"></div></div>
 <script type="module">
 import { PlayMode } from './engine/PlayMode.js';
 import project from './project.js';

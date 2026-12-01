@@ -6,6 +6,19 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🏷 **Logo sin «1.0 Alpha» pintado; la versión real se escribe debajo por código**:
+  - En la barra de arriba, en la ventana de inicio y en Abrir proyecto.
+  - En la ilustración de inicio, el texto pintado se cubre con la versión correcta.
+  - Los iconos y las imágenes del instalador se rehicieron con el logo limpio.
+  - Los juegos compilados muestran la versión de EGD bajo el logo de su presentación.
+- Incluye el trabajo hecho en el PC:
+  - 🧊 modelado 3D dentro de Modelos;
+  - tipos de material (PBR, Toon, Sin luz, Emisión…);
+  - reglas de animación;
+  - modelos reutilizables hechos de piezas (prefabs);
+  - mejoras del agente creador de juegos.
+
+### Anteriores (v0.1.36)
 - 📦 **Los modelos se guardan en GLB optimizado al importarlos**, el formato que mejor maneja el motor:
   - Los FBX, OBJ y ZIP se convierten, y los GLB se optimizan. En las pruebas: 59,7 MB → 14,6 MB y 1,6 MB → 150 KB.
   - Los materiales clásicos pasan a PBR.

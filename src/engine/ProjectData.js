@@ -12,6 +12,7 @@ import { defaultUI, defaultApp } from './UISystem.js';
 import { migrateStory, defaultStory } from './StorySystem.js';
 import { defaultWeather, defaultRainTypes, defaultSnowTypes, migrateRainTypes, migrateSnowTypes, SNOW_LEGACY_FIELDS } from './WeatherSystem.js';
 import { migratePaint } from './PaintSystem.js';
+import { normalizePrefab } from './PrefabSystem.js';
 export { defaultStory };
 
 export const PROJECT_FORMAT = 'egd-project';
@@ -225,6 +226,10 @@ export function migrateProject(p) {
   for (const ps of PRESET_SCRIPTS) if (!p.scripts.some((x) => x.id === ps.id)) p.scripts.push({ id: ps.id, name: ps.name, description: ps.description, code: ps.code });
   p.models ??= [];
   for (const m of p.models) { m.animFiles ??= []; m.files ??= []; }   // .gltf: .bin y texturas aparte
+  // Modelos reutilizables hechos de piezas (se colocan como entidades "composite").
+  p.prefabs = Array.isArray(p.prefabs) ? p.prefabs.map((x) => normalizePrefab(x)) : [];
+  p.agentChats = Array.isArray(p.agentChats) ? p.agentChats : [];      // chats del Agente IA (por proyecto)
+  p.agentChatActive ??= '';
   p.assets ??= {};
   p.sounds ??= [];
   p.modelOverrides ??= {};

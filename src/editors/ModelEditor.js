@@ -4,6 +4,7 @@ import { refractable, REFRACT_PRESETS, getRefractMap } from '../engine/Refractio
 import { Splashes } from '../engine/WaterSystem.js';
 import { DynPainter } from './DynPaint.js';
 import { AutoRigUI } from './AutoRigUI.js';
+import { Modeler } from './Modeler.js';
 import { stepDynZones } from '../engine/DynZones.js';
 import { buildRig } from '../engine/Rigs.js';
 // Editor de modelos 3D: importar FBX (Mixamo) / GLB / GLTF (con .bin y texturas), animaciones y personajes
@@ -11,6 +12,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { ModelCache, instantiateModel, previewClip, newModel, extOf, MODEL_EXTS, GLTF_SIDECAR_EXTS, guessUpright, ANIM_SLOTS, ANIM_GROUPS, DIR_SLOTS, MAX_COMBO, modelMaterials, TEX_SLOTS, hasPbrVersion, mixamoName } from '../engine/ModelSystem.js';
+import { MATERIAL_TYPES, materialTypeOf } from '../engine/MaterialTypes.js';
+import { RULE_CONDS, COND_OPS, NUM_CONDS, newAnimRule } from '../engine/AnimRules.js';
 import { AssetStore } from '../engine/AssetStore.js';
 import { buildItem } from '../engine/ItemBuilder.js';
 import { createCharacter, createEntity } from '../engine/ProjectData.js';
@@ -117,6 +120,11 @@ export function animationsSection(app, m, data, h) {
         const combo = src.combo.filter(hasAnimKey);
         if (combo.length) m.combo = combo;
       }
+      if (src.idles?.length) {
+        const idles = src.idles.filter(hasAnimKey);
+        if (idles.length) m.idles = idles;
+      }
+      if (src.idleRandom) m.idleRandom = true; else delete m.idleRandom;
       if (src.runAttack && hasAnimKey(src.anims?.attack_run)) m.runAttack = { ...src.runAttack };
       if (src.nearPush !== undefined && hasAnimKey(src.anims?.attack_near)) m.nearPush = src.nearPush;
       ModelCache.invalidate(m.id);
@@ -151,6 +159,17 @@ export function animationsSection(app, m, data, h) {
     const box = el('details', { class: 'anim-group', ...(g.title.includes('Movimiento') || used ? { open: '' } : {}) }, el('summary', {}, `${g.title} (${used}/${g.slots.length})`));
     for (const [slot, lbl, dir] of g.slots) {
       box.append(slotRow(slot, (dir ? '↔ ' : '') + lbl, dir));
+      // reposo con variantes: varias animaciones de idle que se van alternando
+      if (slot === 'idle' && m.anims.idle) {
+        m.idles ??= [];
+        m.idles.forEach((key, i) => box.append(row(`Reposo ${i + 2} (variante)`, searchSelect(opts, key, (v) => { if (v) m.idles[i] = v; else m.idles.splice(i, 1); h.changed('Variante de reposo'); if (v) play(v); }),
+          button('▶', () => play(key), 'small', 'Ver'),
+          button('✕', () => { m.idles.splice(i, 1); h.changed('Quitar variante de reposo'); }, 'small danger'))));
+        if (m.idles.length < 7) box.append(row(`Reposo ${m.idles.length + 2} (añadir)`, searchSelect([['', '— añadir variante —'], ...opts.slice(1)], '', (v) => { if (v) { m.idles.push(v); h.changed('Añadir variante de reposo'); play(v); } })));
+        if (m.idles.length) box.append(row('', check(!!m.idleRandom, (v) => { m.idleRandom = v; h.changed('Reposo al azar'); }, '🔀 Reposo al azar (en vez de seguir el orden)')));
+        if (m.idles.length) box.append(row('Fade entre reposos (s)', slider(m.idleFade ?? 0.25, (v, d) => { m.idleFade = v; if (d) h.changed('Fade del reposo'); }, { min: 0, max: 2, step: 0.05 })));
+        if (m.idles.length) box.append(hint('Al terminar una animación de reposo se pasa a la siguiente (o a una al azar), para que no sea siempre la misma. El «fade» suaviza el cambio (0 = corte seco).'));
+      }
       // combos: Golpe 2, 3… (al poner uno aparece el siguiente)
       if (slot === 'attack' && m.anims.attack) {
         m.combo ??= [];
@@ -189,6 +208,38 @@ export function animationsSection(app, m, data, h) {
     m.anims[k] = h.previewKey || data.allClips[0]?.key || '';
     h.changed('Nueva animación extra');
   }, 'small')), hint("Úsalas desde un micro-código: self.play('bailar') o self.playOnce('saludar'). 🔁 = se repite en bucle."));
+
+  // 🎭 reglas de animación: sustituir una animación por otra según una condición (+ efectos)
+  {
+    m.animRules ??= [];
+    const slotOpts = [
+      ...Object.entries(ANIM_SLOTS).map(([k, l]) => [k, l]),
+      ...Object.keys(m.anims).filter((k) => !ANIM_SLOTS[k]).map((k) => [k, k]),
+    ];
+    const ruleRows = m.animRules.map((r, i) => {
+      const cond = (r.cond ??= {});
+      const numeric = NUM_CONDS.has(cond.kind);
+      const uses = el('div', { class: 'btn-row', style: { flexWrap: 'wrap' } },
+        ...(r.use || []).map((key, j) => el('span', { class: 'btn-row', style: { gap: '2px' } },
+          searchSelect(opts, key, (v) => { if (v) r.use[j] = v; else r.use.splice(j, 1); h.changed('Regla de animación'); }),
+          button('✕', () => { r.use.splice(j, 1); h.changed('Quitar variante'); }, 'small danger'))),
+        button('+ variante', () => { r.use.push(h.previewKey || data.allClips[0]?.key || ''); h.changed('Añadir variante'); }, 'small'));
+      return el('div', { class: 'mat-row' },
+        row('Sustituir', select(slotOpts, r.slot, (v) => { r.slot = v; h.changed('Regla de animación'); })),
+        row('Cuando', select(RULE_CONDS, cond.kind || 'health', (v) => { cond.kind = v; h.changed('Regla de animación'); }),
+          numeric ? select(COND_OPS, cond.op || '<', (v) => { cond.op = v; h.changed('Regla de animación'); }) : null,
+          numeric ? num(cond.value ?? 50, (v) => { cond.value = v; h.changed('Regla de animación'); }, { step: 1, min: 0 }) : null),
+        row('Usar', uses),
+        row('', check(!!r.random, (v) => { r.random = v; h.changed('Regla de animación'); }, '🔀 Variar al azar (si hay varias)')),
+        row('Velocidad de movimiento (×)', slider(r.speed ?? 1, (v, d) => { r.speed = v; if (d) h.changed('Velocidad de la regla'); }, { min: 0.1, max: 1.5, step: 0.05 })),
+        button('🗑 Quitar regla', () => { m.animRules.splice(i, 1); h.changed('Quitar regla'); }, 'small danger'));
+    });
+    sec.append(section('🎭 Reglas de animación', help("**Reglas de animación**\nSustituye una animación por otra cuando se cumple una condición. Por ejemplo: «Sustituir andar → Cuando vida < 50 → Usar andar_herido». Puede tener varias variantes (al azar) y bajar la velocidad para que camine más lento.", "assets/hints/model-animations.gif"),
+      hint('Las condiciones se evalúan con el estado del jugador: vida, en movimiento, corriendo, en el suelo, en el agua o con arma. La velocidad (×) multiplica la velocidad de movimiento mientras la regla esté activa.'),
+      ...ruleRows,
+      button('+ Añadir regla', () => { m.animRules.push(newAnimRule()); h.changed('Añadir regla'); }, 'small primary')));
+  }
+
   // todas las animaciones
   const list = el('div', { class: 'list', style: { maxHeight: '180px', marginTop: '8px' } });
   const libN = data.allClips.filter((c) => c.lib).length;
@@ -206,6 +257,7 @@ export function animationsSection(app, m, data, h) {
     m.animFiles.forEach((f, i) => sec.append(row(f.name, button('✕', () => {
       m.animFiles.splice(i, 1);
       for (const [k, v] of Object.entries(m.anims)) if (String(v).startsWith(f.assetId)) delete m.anims[k];
+      if (m.idles) { m.idles = m.idles.filter((v) => !String(v).startsWith(f.assetId)); if (!m.idles.length) delete m.idles; }
       if (!P.models.some((x) => x.animFiles?.some((g) => g.assetId === f.assetId))) { delete P.assets[f.assetId]; AssetStore.remove(f.assetId); }
       h.changed('Quitar animación');
     }, 'small danger'))));
@@ -257,6 +309,8 @@ export class ModelEditor {
     this.gizmoMode = 'translate';
     this.showRefs = false;   // casilla «Referencias» del visor: medidor de altura de personaje
     this.refs = null;
+    this.modeling = false;   // 🧊 modo modelado (crear modelos desde formas básicas)
+    this.modeler = null;
   }
 
   get project() { return this.app.project; }
@@ -306,12 +360,14 @@ export class ModelEditor {
     this.project.models ??= [];
     if (!this.model) this.selectedId = this.project.models[0]?.id || null;
     this.refresh();
+    this.modeler?.reattachGizmo?.();
   }
 
-  deactivate() { this.active = false; this.orbit.enabled = false; this.tc?.detach(); }
+  deactivate() { this.active = false; this.orbit.enabled = false; this.tc?.detach(); this.modeler?.tc?.detach?.(); }
 
   update(dt) {
     this.orbit.update();
+    if (this.modeling) return;   // en modelado no hay rig ni zonas dinámicas
     this.rig?.mixer.update(dt);
     WET_TIME.value += dt;
     // zonas dinámicas: se mueven con la animación, el viento y el agua de prueba
@@ -493,7 +549,7 @@ export class ModelEditor {
   }
 
   refresh() {
-    this.buildPreview();
+    if (!this.modeling) this.buildPreview();
     this.renderPanels();
   }
 
@@ -818,11 +874,90 @@ export class ModelEditor {
     this.app.toast('Modelo «' + nombre + '» guardado: atributos, zonas dinámicas y texturas');
   }
 
+  // ---------- 🧊 Modelado (crear modelos desde formas básicas) ----------
+  startModeling() {
+    if (this.modeling) return;
+    if (this.modeler) this.modeler.dispose();
+    this.modeler = new Modeler(this);
+    this._modelerName ??= 'Mi modelo';
+    if (this.rig) this.rig.root.visible = false;
+    this.modeling = true;
+    this.modeler.start();
+    this.renderPanels();
+  }
+
+  stopModeling() {
+    if (!this.modeling) return;
+    this.modeler?.stop();
+    this.modeling = false;
+    if (this.rig) this.rig.root.visible = true;
+    this.renderPanels();
+  }
+
+  async saveModeled() {
+    const name = (this._modelerName || 'Mi modelo').trim() || 'Mi modelo';
+    try {
+      const buffer = await this.modeler.toGLB();
+      const a = await this.readBuffer(name + '.glb', 'glb', buffer);
+      const m = newModel({ name, assetId: a.id, ext: 'glb', kind: 'object' });
+      this.project.models.push(m);
+      this.selectedId = m.id;
+      this.previewKey = null;
+      this.stopModeling();
+      this.app.commit('Crear modelo');
+      await this.app.loadModels?.();
+      this.app.toast(`Modelo «${name}» creado y guardado`);
+      this.app.shareModels?.()?.then?.(() => this.loadGallery(true));
+      this.refresh();
+    } catch (e) {
+      this.app.log('No se pudo guardar el modelo: ' + e.message, 'error');
+      this.app.toast('No se pudo guardar el modelo: ' + e.message);
+    }
+  }
+
+  async exportModeledMixamo() {
+    const name = (this._modelerName || 'Mi modelo').trim() || 'modelo';
+    try {
+      const { mixamoZip } = await import('../engine/MixamoExport.js');
+      // exportar solo las mallas (sin el gizmo ni las capas de selección del editor)
+      const root = new THREE.Group();
+      for (const m of this.modeler.meshes) root.add(m.mesh.clone(false));
+      const bytes = await mixamoZip(root, name);
+      const a = el('a', { href: URL.createObjectURL(new Blob([bytes], { type: 'application/zip' })), download: safeFile(name) + '-mixamo.zip' });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      this.app.toast(`«${name}» listo para Mixamo: súbelo en mixamo.com → Upload Character`);
+    } catch (e) {
+      this.app.toast('No se pudo exportar para Mixamo: ' + e.message);
+    }
+  }
+
+  async exportModeledEgdo() {
+    await this.saveModeled();
+    const m = this.model;
+    if (!m) return;
+    try {
+      const bytes = await exportEgdo(this.project, m, this.app.getBuffer, '');
+      const a = el('a', { href: URL.createObjectURL(new Blob([bytes], { type: 'application/zip' })), download: safeFile(m.name) + '.' + EGDO_EXT });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      this.app.toast(`«${m.name}» exportado como Objeto EGD`);
+    } catch (e) {
+      this.app.toast('No se pudo exportar el Objeto EGD: ' + e.message);
+    }
+  }
+
   // ---------- Paneles ----------
   renderPanels() { this.renderOverlay(); this.renderLeft(); this.renderRight(); }
 
   renderOverlay() {
     const o = clear(this.app.overlay);
+    if (this.modeling) {
+      o.append(el('div', { class: 'info' }, this.modeler.mode === 'edit'
+        ? `Editar: ${this.modeler.editSel === 'vertex' ? 'vértices' : this.modeler.editSel === 'edge' ? 'aristas' : 'caras'} · clic para seleccionar · Shift+clic añadir · ✥ mover · rueda zoom`
+        : 'Modo Objeto: clic para seleccionar una malla · ✥/⟲/⤢ para transformarla · añade formas a la izquierda'));
+      return;
+    }
     o.append(el('div', { class: 'tool-group' }, check(this.showRefs, (v) => this.setReferences(v), 'Referencias')));
     o.append(el('div', { class: 'info' }, this.status || (this.model ? 'Arrastra para orbitar · Rueda para zoom' : 'Importa un modelo FBX, GLB o GLTF para empezar')));
   }
@@ -913,6 +1048,12 @@ export class ModelEditor {
 
   renderLeft() {
     const L = clear(this.app.left);
+    if (this.modeling) {
+      L.append(section('🧊 Modelando', hint('Estás creando un modelo con formas básicas. Usa el panel de la derecha para añadir formas, editar y guardar.'),
+        el('div', { class: 'btn-row' },
+          button('💾 Guardar modelo', () => this.saveModeled(), 'primary small'),
+          button('✕ Salir sin guardar', () => this.stopModeling(), 'small danger'))));
+    }
     const list = el('div', { class: 'list' });
     if (!this.gal) this.loadGallery();
     // todos los modelos: los del proyecto y los de los demás proyectos (🌐), por categorías
@@ -944,6 +1085,7 @@ export class ModelEditor {
     L.append(section('📦 Modelos 3D', help("**Modelos 3D**\nLista de modelos 3D importados en el proyecto.\n\n**Qué puedes hacer**\n- Importar modelos FBX/GLB/GLTF (con .bin y texturas) u OBJ.\n- Seleccionar un modelo para editar sus materiales, escala, animaciones y física.\n- Organizar assets 3D del proyecto.\n\n**Consejo**\nPara un .gltf con archivos aparte, selecciónalos todos a la vez o importa la carpeta completa.", "assets/hints/model-list.gif"),
       list.children.length ? list : emptyState('📦', 'Aún no hay modelos 3D', 'Los modelos 3D son personajes, objetos o edificios hechos en otros programas o descargados gratis. Impórtalos con el botón de abajo o búscalos en «Descargar modelos gratis».'),
       button('⬆ Importar modelo (FBX, GLB, GLTF, ZIP, EGDO…)', () => this.fileInput.click(), 'primary block'),
+      button('🧊 Crear modelo desde formas básicas', () => this.startModeling(), 'block', 'Crea un modelo 3D nuevo con cubos, esferas, extrusión y materiales, estilo Blender'),
       button('📁 Importar carpeta GLTF (.gltf + .bin + texturas)', () => this.gltfDirInput.click(), 'block'),
       hint('Con GLTF, elige el .gltf y su .bin/texturas a la vez (o importa la carpeta). Un ZIP con todo también funciona.'),
       button('🌐 Descargar modelos gratis', () => openModelDownloadDialog(this.app), 'block'),
@@ -961,6 +1103,7 @@ export class ModelEditor {
 
   renderRight() {
     const R = clear(this.app.right);
+    if (this.modeling) { R.append(this.modeler.section()); return; }
     const m = this.model;
     if (!m) { R.append(section('Modelo', help("**Modelo**\nPanel de propiedades del modelo seleccionado.\n\n**Qué puedes hacer**\n- Ver información del modelo.\n- Acceder a ajustes de escala, materiales, física, animaciones y uso.\n\n**Consejo**\nSi importas un modelo nuevo, revisa primero escala y orientación antes de configurar animaciones.", "assets/hints/model-inspector.gif"), hint('Selecciona o importa un modelo.'))); return; }
     const data = ModelCache.get(m.id);
@@ -1009,6 +1152,15 @@ export class ModelEditor {
     } else if (tab === 'materials') {
       R.append(this.materialsSection(m, data));
     } else if (tab === 'dyn') {
+      // En Modo Básico todas las secciones de esta pestaña son avanzadas y se ocultan con CSS.
+      // Para que no quede vacía, se muestra una explicación con acceso directo al modo Avanzado
+      // (solo visible en Básico: en Avanzado la oculta la regla `.ui-advanced .basic-only`).
+      R.append(el('div', { class: 'basic-only' },
+        section('🌀 Dinámico',
+          hint('Pinta sobre el modelo qué partes son blandas (pelo, ropa, cuerpo…) para que se muevan solas con el viento, el agua y el movimiento.'),
+          el('div', { class: 'btn-row' },
+            button('🛠 Ver esta sección (Modo Avanzado)', () => document.querySelector('#ui-mode button[data-m="advanced"]')?.click(), 'small primary')),
+          hint('Esta pestaña completa es avanzada: pinceles, colisión de tipos y prueba de física están en Modo Avanzado.'))));
       R.append(this.physicsSection());
       const ps = this.dyn.partsSection();
       if (ps) R.append(ps);
@@ -1126,11 +1278,20 @@ export class ModelEditor {
     sec.append(hint('La vista de vidrio usa una ciudad de ejemplo; si el material no tiene deformación, se le aplica «Cristal» solo en la vista previa. Cambia la imagen para probar con una foto real.'));
     for (const e of list) {
       const mat = e.current || e.mat, ed = (m.materials[e.key] ??= {});
-      const type = mat.isMeshStandardMaterial ? 'PBR' : mat.isMeshPhongMaterial ? 'Phong' : mat.isMeshLambertMaterial ? 'Lambert' : mat.isMeshBasicMaterial ? 'Sin luz' : mat.type;
+      const type = mat.isMeshStandardMaterial ? 'PBR' : mat.isMeshToonMaterial ? 'Toon' : mat.isMeshPhongMaterial ? 'Phong' : mat.isMeshLambertMaterial ? 'Lambert' : mat.isMeshBasicMaterial ? 'Sin luz' : mat.type;
       const det = el('details', { class: 'species' });
       det.append(el('summary', {}, thumb(mat), ` ${mat.name || 'Material'} `, el('span', { class: 'hint', style: { margin: 0, display: 'inline' } }, `· ${type} · ${e.meshes.length} malla${e.meshes.length === 1 ? '' : 's'}`)));
       const set = (k, v, d = true, rerender = false) => { ed[k] = v; if (d) apply('Material', rerender); else ModelCache.applyMaterials(m, this.app.getBuffer); };
       const rows = [];
+      // tipo de material (shader), como en Blender: PBR, Toon, Sin luz, Emisión, Lambert, Phong
+      {
+        const origType = materialTypeOf(e.mat);
+        const curType = ed.type || origType || 'pbr';
+        rows.push(row('Tipo de material', select(MATERIAL_TYPES, curType, (v) => {
+          if (origType && v === origType) delete ed.type; else ed.type = v;
+          apply('Tipo de material', true);
+        })));
+      }
       if (mat.color) rows.push(row('Color', color('#' + mat.color.getHexString(), (v, d) => set('color', v, d))));
       // texturas: copiar a otro material/modelo, pegar y descargar
       for (const [slot, label] of Object.entries(TEX_SLOTS)) {

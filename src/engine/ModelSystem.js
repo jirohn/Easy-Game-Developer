@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { DynZones } from './DynZones.js';
 import { REFRACT_PRESETS, setRefractMap } from './Refraction.js';
+import { convertMaterialType, materialTypeOf } from './MaterialTypes.js';
+import { condTrue } from './AnimRules.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
@@ -645,7 +647,7 @@ class ModelCacheClass extends Emitter {
     this.libSig = this.library.map((a) => `${a.id}:${a.assetId}:${a.index}`).join(',');
   }
 
-  signature(model) { return JSON.stringify([this.libSig || '', model.assetId, model.height, model.scale, model.scaleXYZ, model.inPlace, model.kind, model.anims, model.animLoops, model.retarget, model.mirror, model.animFiles.map((a) => a.assetId), model.files?.map((f) => f.assetId), model.handRot, model.handOffset, model.combo, model.animDirs, model.upFix]); }
+  signature(model) { return JSON.stringify([this.libSig || '', model.assetId, model.height, model.scale, model.scaleXYZ, model.inPlace, model.kind, model.anims, model.animLoops, model.retarget, model.mirror, model.animFiles.map((a) => a.assetId), model.files?.map((f) => f.assetId), model.handRot, model.handOffset, model.combo, model.animDirs, model.idles, model.idleRandom, model.idleFade, model.animRules, model.upFix]); }
 
   get(modelId) { return this.prepared.get(modelId) || null; }
 
@@ -750,6 +752,19 @@ class ModelCacheClass extends Emitter {
       }
       const own0 = fixed.find((a) => !a.lib);
       if (!clips.idle && own0) clips.idle = own0.clip;
+      // Reposo con variantes: al terminar una, se pasa a la siguiente (o a una al azar).
+      // Se guardan como clips con nombre interno «idle», «idle2», «idle3»… y la lista de nombres.
+      const idleNames = [];
+      if (model.anims?.idle && fixedBy[model.anims.idle]) {
+        idleNames.push('idle');
+        for (const key of model.idles || []) {
+          const e = fixedBy[key];
+          if (!e) continue;
+          const name = 'idle' + (idleNames.length + 1);
+          clips[name] = e.clip;
+          idleNames.push(name);
+        }
+      }
       // combos cuerpo a cuerpo: Golpe 1 = attack, luego combo_2, combo_3…
       (model.combo || []).forEach((key, i) => { if (fixedBy[key]) { const c = fixedBy[key].clip.clone(); c.userData = { ...fixedBy[key].clip.userData }; clips['combo_' + (i + 2)] = c; } });
       // animaciones con lado: la del otro lado se crea en espejo
@@ -762,7 +777,8 @@ class ModelCacheClass extends Emitter {
       const data = {
         model, template: tpl, scale, scaleVec, yOffset: -box.min.y * scaleVec[1], height: h * scaleVec[1],
         width: Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * Math.max(scaleVec[0], scaleVec[2]),
-        clips, allClips: fixed,
+        clips, allClips: fixed, idleNames, idleRandom: !!model.idleRandom,
+        idleFade: Number(model.idleFade) || 0.25, animRules: model.animRules || [],
       };
       this.prepared.set(model.id, data);
       this.pending.delete(model.id);
@@ -861,6 +877,18 @@ export class MixerAnimator {
     this.actions = {};
     this.current = null;
     this.oneShot = null;
+    // reposo con variantes: [idle, idle2, idle3…]; al terminar una se pasa a la siguiente
+    this.idleNames = (rig.data.idleNames || []).filter((n) => this.clips[n]);
+    this.idleRandom = !!rig.data.idleRandom;
+    this.idleIndex = 0;
+    this._idleTracked = null;
+    this._idleLastT = undefined;
+    this.idleFade = Number(rig.data.idleFade) || 0.25;
+    // reglas de animación (sustituir una animación por otra según una condición)
+    this.rules = (rig.data.animRules || []).filter((r) => r && r.slot && (r.use || []).length);
+    this.state = {};
+    this.rulePicks = {};
+    this._ruleOn = new Set();
   }
 
   has(name) { return !!this.clips[name]; }
@@ -869,7 +897,50 @@ export class MixerAnimator {
   get busy() { return !!this.oneShot; }
   action(name) { return (this.actions[name] ??= this.mixer.clipAction(this.clips[name])); }
 
+  // ¿es una variante de reposo (idle, idle2…)?
+  _isIdle(name) { return this.idleNames.length > 1 && name && this.idleNames.includes(name); }
+
+  // estado actual del jugador para evaluar las reglas (salud, movimiento, agua…)
+  setState(state) {
+    this.state = state || {};
+    // cuando una regla acaba de activarse, vuelve a elegir su variante al azar
+    for (const r of this.rules) {
+      const on = condTrue(r.cond, this.state);
+      if (on && !this._ruleOn.has(r.id)) delete this.rulePicks[r.id];
+      if (on) this._ruleOn.add(r.id); else this._ruleOn.delete(r.id);
+    }
+  }
+
+  // resuelve una animación: si una regla activa la sustituye, devuelve la de reemplazo
+  _resolve(name) {
+    if (!this.rules.length) return name;
+    for (const r of this.rules) {
+      if (r.slot !== name || !condTrue(r.cond, this.state)) continue;
+      const use = (r.use || []).filter(Boolean);
+      if (!use.length) continue;
+      if (use.length === 1) return use[0];
+      let pick = this.rulePicks[r.id];
+      if (!pick || !use.includes(pick)) {
+        pick = r.random ? use[(Math.random() * use.length) | 0] : use[0];
+        this.rulePicks[r.id] = pick;
+      }
+      return pick;
+    }
+    return name;
+  }
+
+  // multiplicador de velocidad de movimiento por las reglas activas (1 = normal)
+  speedMultiplier() {
+    let k = 1;
+    for (const r of this.rules) if (r.speed != null && condTrue(r.cond, this.state)) k *= Number(r.speed) || 1;
+    return k;
+  }
+
   play(name, { restart = false, speed = 1, force = false, fade = 0.2 } = {}) {
+    // reglas de animación: sustituir una animación por otra si se cumple su condición
+    name = this._resolve(name);
+    // con variantes de reposo, «idle» se resuelve a la variante que toca ahora
+    if (name === 'idle' && this.idleNames.length > 1) name = this.idleNames[this.idleIndex % this.idleNames.length];
     if (!this.clips[name]) {
       if (name === 'run' && this.clips.walk) return this.play('walk', { restart, speed: speed * 1.5, force });
       return;
@@ -887,8 +958,10 @@ export class MixerAnimator {
     if (this.current === name && !restart) { a.timeScale = speed; return; }
     if (speed < 0 && !this.actions[name]?.isRunning?.()) a.time = this.clips[name].duration;
     a.reset();
-    a.setLoop(loops(name, this.clips) ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
-    a.clampWhenFinished = !loops(name, this.clips);
+    // las variantes de reposo siempre se reproducen en bucle: el cambio de variante lo decide _idleTick al completar un bucle
+    const idleVar = this._isIdle(name);
+    a.setLoop(idleVar ? THREE.LoopRepeat : loops(name, this.clips) ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+    a.clampWhenFinished = !idleVar && !loops(name, this.clips);
     a.timeScale = speed;
     a.enabled = true;
     a.setEffectiveWeight(1);
@@ -915,10 +988,13 @@ export class MixerAnimator {
       }
       for (const a of Object.values(this.actions)) if (!this.mix[a.getClip().name] && a.isRunning() && a.getEffectiveWeight() > 0.01) { /* lo que se esté desvaneciendo sigue solo */ }
     }
-    this.mixFade = fade;
+    this.mixFade = (this.idleNames.length > 1 && weights.idle) ? Math.max(fade, this.idleFade) : fade;
     for (const m of Object.values(this.mix)) m.target = 0;
     let best = null, bw = -1;
-    for (const [n, o] of Object.entries(weights)) {
+    for (const [n0, o] of Object.entries(weights)) {
+      // reglas de animación y variantes de reposo
+      let n = this._resolve(n0);
+      if (n === 'idle' && this.idleNames.length > 1) n = this.idleNames[this.idleIndex % this.idleNames.length];
       if (!this.clips[n]) continue;
       let m = this.mix[n];
       if (!m) {
@@ -982,6 +1058,35 @@ export class MixerAnimator {
         if (o.back && !this.oneShot) this.play(o.back, { force: true });
       }
     }
+    this._idleTick();
+  }
+
+  // Reposo con variantes: al completar un bucle de la variante actual, pasa a la siguiente.
+  _idleTick() {
+    if (this.idleNames.length <= 1) return;
+    const cur = this._isIdle(this.current) ? this.current : null;
+    if (cur !== this._idleTracked) { this._idleTracked = cur; this._idleLastT = undefined; }
+    if (!cur) return;
+    const a = this.actions[cur];
+    if (!a || !a.isRunning()) { this._idleLastT = undefined; return; }
+    const t = a.time;
+    if (this._idleLastT !== undefined && t < this._idleLastT - 0.02) this._advanceIdle();
+    this._idleLastT = t;
+  }
+
+  _advanceIdle() {
+    if (this.idleNames.length <= 1) return;
+    if (this.idleRandom) {
+      let n = this.idleIndex;
+      do { n = Math.floor(Math.random() * this.idleNames.length); } while (n === this.idleIndex && this.idleNames.length > 1);
+      this.idleIndex = n;
+    } else {
+      this.idleIndex = (this.idleIndex + 1) % this.idleNames.length;
+    }
+    this._idleTracked = null;
+    this._idleLastT = undefined;
+    // fuera de la mezcla (play simple) la siguiente variante entra ya; en mezcla lo hace el siguiente blendTo
+    if (!this.mix && this._isIdle(this.current)) this.play('idle', { restart: true, fade: this.idleFade });
   }
 }
 
@@ -1020,7 +1125,7 @@ export function modelMaterials(root) {
 
 const texCacheM = new Map();
 // datos internos fuera de userData: three copia userData con JSON al clonar (con texturas tardaba muchísimo)
-const MAT_LIST = new WeakMap(), ORIG = new WeakMap(), PBR = new WeakMap();
+const MAT_LIST = new WeakMap(), ORIG = new WeakMap(), PBR = new WeakMap(), TYPED = new WeakMap();
 export const hasPbrVersion = (m) => PBR.has(m);
 async function loadTex(id, getBuffer, srgb, flipY) {
   const k = id + (srgb ? ':s' : ':l') + (flipY ? ':f' : '');
@@ -1044,13 +1149,19 @@ export async function applyMaterialEdits(root, model, getBuffer) {
     const o = e.mat;
     if (!ORIG.has(o)) ORIG.set(o, Object.fromEntries(MAT_PROPS.filter((p) => o[p] !== undefined).map((p) => [p, o[p]?.clone ? o[p].clone() : o[p]])));
     const ed = edits[e.key] || {};
-    // convertir a material PBR (brillo y metal reales) si el modelo trae uno antiguo (Phong/Lambert/Basic)
+    // tipo de material (shader): PBR, Toon, Sin luz, Emisión, Lambert, Phong
     let m = o;
-    if (ed.pbr && !o.isMeshStandardMaterial) {
+    if (ed.type && ed.type !== materialTypeOf(o)) {
+      let cache = TYPED.get(o);
+      if (!cache) { cache = {}; TYPED.set(o, cache); }
+      if (!cache[ed.type]) cache[ed.type] = convertMaterialType(o, ed.type);
+      m = cache[ed.type];
+    } else if (ed.pbr && !o.isMeshStandardMaterial) {
+      // convertir a material PBR (brillo y metal reales) si el modelo trae uno antiguo (Phong/Lambert/Basic)
       if (!PBR.has(o)) PBR.set(o, new THREE.MeshStandardMaterial({ name: o.name, color: o.color?.clone(), map: o.map, emissive: o.emissive?.clone(), emissiveMap: o.emissiveMap, normalMap: o.normalMap, transparent: o.transparent, opacity: o.opacity, alphaTest: o.alphaTest, side: o.side, roughness: 0.6, metalness: 0 }));
       m = PBR.get(o);
-      if (!ORIG.has(m)) ORIG.set(m, Object.fromEntries(MAT_PROPS.filter((p) => m[p] !== undefined).map((p) => [p, m[p]?.clone ? m[p].clone() : m[p]])));
     }
+    if (!ORIG.has(m)) ORIG.set(m, Object.fromEntries(MAT_PROPS.filter((p) => m[p] !== undefined).map((p) => [p, m[p]?.clone ? m[p].clone() : m[p]])));
     for (const [mesh, slot] of e.meshes) { if (slot < 0) mesh.material = m; else mesh.material[slot] = m; }
     e.current = m;
     // volver a lo original y aplicar los cambios

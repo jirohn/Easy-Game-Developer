@@ -65,6 +65,7 @@ export function removeAnim(app, id) {
   for (const m of P.models || []) {
     for (const [k, v] of Object.entries(m.anims || {})) if (v === 'lib:' + id) delete m.anims[k];
     if (m.combo) m.combo = m.combo.filter((v) => v !== 'lib:' + id);
+    if (m.idles) { m.idles = m.idles.filter((v) => v !== 'lib:' + id); if (!m.idles.length) delete m.idles; }
   }
   if (!P.animations.some((x) => x.assetId === a.assetId)) {
     const { assets, ...rest } = P;

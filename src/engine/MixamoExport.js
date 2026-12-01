@@ -35,14 +35,17 @@ export async function mixamoZip(root, name = 'modelo') {
   root.traverse((o) => { if (o.isMesh && o.visible && o.geometry?.attributes?.position) meshes.push(o); });
   for (const m of meshes) {
     const g = m.geometry, pos = g.attributes.position, uv = g.attributes.uv, nr = g.attributes.normal;
+    const list = Array.isArray(m.material) ? m.material : [m.material];
     nrm.getNormalMatrix(m.matrixWorld);
     obj += `o ${safe(m.name || 'malla')}_${meshN++}\n`;
     const lines = [];
     for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld); lines.push(`v ${v.x.toFixed(5)} ${v.y.toFixed(5)} ${v.z.toFixed(5)}`); }
-    if (uv) for (let i = 0; i < uv.count; i++) lines.push(`vt ${uv.getX(i).toFixed(5)} ${uv.getY(i).toFixed(5)}`);
+    // Los GLB guardan la V de la textura al revés que OBJ/MTL (y que Mixamo): sin darle la vuelta,
+    // el modelo sube con la textura del revés o deformada. Solo se corrige cuando hace falta.
+    const flipV = list.some((mm) => mm?.map?.isTexture && mm.map.flipY === false);
+    if (uv) for (let i = 0; i < uv.count; i++) lines.push(`vt ${uv.getX(i).toFixed(5)} ${(flipV ? 1 - uv.getY(i) : uv.getY(i)).toFixed(5)}`);
     if (nr) for (let i = 0; i < nr.count; i++) { v.fromBufferAttribute(nr, i).applyMatrix3(nrm).normalize(); lines.push(`vn ${v.x.toFixed(4)} ${v.y.toFixed(4)} ${v.z.toFixed(4)}`); }
     obj += lines.join('\n') + '\n';
-    const list = Array.isArray(m.material) ? m.material : [m.material];
     const groups = g.groups.length ? g.groups : [{ start: 0, count: g.index ? g.index.count : pos.count, materialIndex: 0 }];
     const idx = (k) => (g.index ? g.index.getX(k) : k);
     const ref = (i) => `${vOff + i}/${uv ? tOff + i : ''}/${nr ? nOff + i : ''}`.replace(/\/\/$/, '').replace(/\/$/, '');

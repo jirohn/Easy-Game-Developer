@@ -19,6 +19,17 @@ const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 export function normalizeModel(m) {
   m.animFiles = Array.isArray(m.animFiles) ? m.animFiles.filter((f) => f && f.assetId) : [];
   if (!m.anims || typeof m.anims !== 'object') m.anims = {};
+  if (m.idles !== undefined && !Array.isArray(m.idles)) delete m.idles;
+  if (Array.isArray(m.idles)) m.idles = m.idles.filter((k) => typeof k === 'string' && k);
+  if (!Array.isArray(m.idles) || !m.idles.length) delete m.idles;
+  if (m.idleRandom !== undefined && typeof m.idleRandom !== 'boolean') delete m.idleRandom;
+  if (m.idleFade !== undefined && !finite(Number(m.idleFade))) delete m.idleFade;
+  if (m.animRules !== undefined && !Array.isArray(m.animRules)) delete m.animRules;
+  if (Array.isArray(m.animRules)) {
+    m.animRules = m.animRules.filter((r) => r && typeof r === 'object' && typeof r.slot === 'string' && r.slot)
+      .map((r) => ({ ...r, use: Array.isArray(r.use) ? r.use.filter((k) => typeof k === 'string' && k) : [], cond: r.cond && typeof r.cond === 'object' ? r.cond : {} }));
+    if (!m.animRules.length) delete m.animRules;
+  }
   if (!finite(m.scale) || m.scale <= 0) m.scale = 1;
   if (!finite(m.height) || m.height <= 0) m.height = 1.8;
   if (m.kind !== 'object') m.kind = 'character';

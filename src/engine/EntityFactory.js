@@ -4,6 +4,7 @@ import { buildProp } from './PropLibrary.js';
 import { buildRig } from './Rigs.js';
 import { ModelCache, instantiateModel, findOverride, applyModelOverride } from './ModelSystem.js';
 import { buildItem } from './ItemBuilder.js';
+import { buildPrefab, findPrefab } from './PrefabSystem.js';
 import { buildPieceObject } from './BuildSystem.js';
 import { clipPartModels, resolvePart } from './PartSystem.js';
 import { applyEntityPaint } from './PaintSystem.js';
@@ -54,7 +55,9 @@ export function buildEntityObject(ent, project, { editor = false, getBuffer = nu
     case 'prop': obj = buildProp(ent.prop); break;
     case 'build': obj = buildPieceObject(ent, { project }); break;
     case 'composite': {
-      obj = buildItem({ name: ent.name, parts: ent.parts || [] });
+      // Modelo reutilizable (prefabId) o piezas propias del objeto.
+      const prefab = ent.prefabId ? findPrefab(project, ent.prefabId) : null;
+      obj = prefab ? buildPrefab(prefab, { getBuffer }) : buildItem({ name: ent.name, parts: ent.parts || [] });
       obj.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
       break;
     }

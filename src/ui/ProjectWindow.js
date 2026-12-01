@@ -23,7 +23,7 @@ export function projectWindow({ mode = 'open', current = null } = {}) {
       recent: `<div class="pw-section"><h3>Proyectos recientes</h3><div class="pw-projects">${E ? '<div class="pw-empty">Cargando proyectos…</div>' : '<div class="pw-empty">Los proyectos recientes se ven en la app de escritorio. Usa «Cargar desde carpeta».</div>'}</div></div>`,
     };
     wrap.innerHTML = `<div class="pw-win" role="dialog" aria-label="${mode === 'new' ? 'Nuevo proyecto' : 'Abrir proyecto'}">
-      <div class="pw-splash"><img src="assets/egd-splash.jpg" alt="Easy Game Developer"></div>
+      <div class="pw-splash"><img src="assets/egd-splash.jpg" alt="Easy Game Developer"><div class="art-ver"><span>${(document.getElementById('app-version')?.textContent || '').trim()} Alpha</span></div></div>
       <div class="pw-panel">
         <div class="pw-head">
           <img class="pw-logo" src="assets/egd-logo.png" alt="EGD">

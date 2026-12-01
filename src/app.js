@@ -119,6 +119,8 @@ class App {
     ModelCache.on('ready', () => { if (!this.playing && this.current?.active && !['models', 'scripts', 'audio', 'agent', 'story'].includes(this.currentName)) { this.current.lastRev = -1; this.current.refresh?.(); this.current.renderPanels?.(); } });
     ModelCache.on('error', (m, e) => this.log(`No se pudo cargar el modelo «${m.name}»: ${e.message}`, 'error'));
     this.loadModels();
+    // versión bajo el logo: la del programa (la del HTML solo vale para la versión web)
+    window.egd?.launcher?.about?.().then((a) => { const v = document.getElementById('app-version'); if (a?.version && v) v.textContent = 'v' + a.version; }).catch(() => {});
     // 🧍 Mixamo dentro de EGD: lo que se descarga entra en la biblioteca de animaciones
     window.egd?.mixamo?.onFile?.(async ({ name, data }) => {
       try {
@@ -254,6 +256,23 @@ class App {
 
   undo() { this.restore(this.undoStack, this.redoStack, 'Deshacer'); }
   redo() { this.restore(this.redoStack, this.undoStack, 'Rehacer'); }
+
+  // Vuelve a un estado guardado (lo usa el Agente IA para retroceder una petición).
+  // Deja el estado actual en el historial, así Ctrl+Z puede volver a aplicarlo.
+  restoreTo(snap, label = 'Restaurar') {
+    if (!snap) return;
+    this.undoStack.push(this.snapshot);
+    this.snapshot = snap;
+    this.project = JSON.parse(snap);
+    this.invalidateModels?.();
+    this.prepareParts();
+    this.rev++;
+    this.redoStack = [];
+    this.setDirty(true);
+    this.reloadCurrent();
+    this.status(label);
+    this.autosave();
+  }
 
   restore(from, to, label) {
     if (!from.length) return this.status('Nada que ' + label.toLowerCase());
@@ -593,7 +612,11 @@ class App {
       await L.step('Creando el icono y la pantalla de arranque…', 0.5);
       const branding = await this.branding();
       await L.step('Generando el juego…', 0.7);
-      const out = await window.egd.exportGame(JSON.stringify(this.project), this.project.name, assets, branding);
+      // los chats del Agente IA son del editor: no viajan dentro del juego exportado
+      const exportProject = { ...this.project };
+      delete exportProject.agentChats;
+      delete exportProject.agentChatActive;
+      const out = await window.egd.exportGame(JSON.stringify(exportProject), this.project.name, assets, branding);
       if (!out) return;
       await L.step('Listo', 1);
       this.toast('Juego exportado');
