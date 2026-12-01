@@ -1,8 +1,9 @@
 // Editor de audio: biblioteca de música y efectos (integrados libres + importados), música del juego y sonidos de eventos
-import { AudioEngine, BUILTIN_SOUNDS, SOUND_EVENTS, defaultAudio } from '../engine/AudioSystem.js';
+import { AudioEngine, BUILTIN_SOUNDS, SOUND_EVENTS, SOUND_CONDS, SOUND_RULE_WHEN, newSoundRule, newCustomSound, defaultAudio } from '../engine/AudioSystem.js';
+import { COND_OPS } from '../engine/AnimRules.js';
 import { AssetStore } from '../engine/AssetStore.js';
 import { uid } from '../engine/utils.js';
-import { el, section, row, button, select, slider, text, clear, hint, help, check } from '../ui/ui.js';
+import { el, section, row, button, select, slider, text, clear, hint, help, check, num, searchSelect } from '../ui/ui.js';
 import { withLoading } from '../ui/Loading.js';
 import { SFX_PRESETS, MUSIC_STYLES, sfxPreset, cleanSfx, renderSfx, composeSong, renderSong, encodeWav, SFX_AI_PROMPT, MUSIC_AI_PROMPT } from '../engine/SoundGen.js';
 import { aiChat, aiConfigured, extractJSON } from '../engine/AIService.js';
@@ -404,23 +405,73 @@ export class AudioEditor {
     this.renderPanels();
   }
 
+  // opciones de sonido para los desplegables con buscador (sonidos propios con nombre arriba)
+  soundOptions(kind = null, none = '— Ninguno —') {
+    const custom = (this.audio.custom || []).map((c) => [c.name, '🎭 ' + c.name + ' (propio)']);
+    const all = this.all().filter((x) => !kind || x.kind === kind).map((x) => [x.id, (x.kind === 'music' ? '🎼 ' : '🔊 ') + x.name + (x.gen || x.song ? '' : ' ★')]);
+    return [['', none], ...(kind === 'music' ? [] : custom), ...all];
+  }
+
   renderRight() {
     const R = clear(this.app.right);
     const a = this.audio, all = this.all();
-    const music = [['', '— Sin música —'], ...all.filter((s) => s.kind === 'music').map((s) => [s.id, s.name])];
-    const sfx = [['', '— Ninguno —'], ...all.filter((s) => s.kind === 'sfx').map((s) => [s.id, s.name])];
-    R.append(section('Música', help("**Música**\nSección de configuración: Música.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/audio-musica.gif"),
-      row('Durante el juego', select(music, a.music, (v) => { a.music = v; this.app.commit('Música del juego'); this.renderCenter(); })),
-      row('En el menú', select(music, a.menuMusic, (v) => { a.menuMusic = v; this.app.commit('Música del menú'); this.renderCenter(); })),
+    const playRef = (ref) => { const eng = this.engine(); eng.setSfxVolume(a.sfxVolume); eng.play(ref, { throttle: 0 }); };
+    R.append(section('Música', help("**Música**\nLa música del juego y la del menú. Pulsa el desplegable y escribe para buscar."),
+      row('Durante el juego', searchSelect(this.soundOptions('music', '— Sin música —'), a.music || '', (v) => { a.music = v; this.app.commit('Música del juego'); this.renderCenter(); })),
+      row('En el menú', searchSelect(this.soundOptions('music', '— Sin música —'), a.menuMusic || '', (v) => { a.menuMusic = v; this.app.commit('Música del menú'); this.renderCenter(); })),
       row('Volumen música', slider(a.musicVolume, (v, d) => { a.musicVolume = v; this._engine?.setMusicVolume(v); if (d) this.app.commit('Volumen'); }, { min: 0, max: 1, step: 0.05 })),
       row('Volumen efectos', slider(a.sfxVolume, (v, d) => { a.sfxVolume = v; this._engine?.setSfxVolume(v); if (d) this.app.commit('Volumen'); }, { min: 0, max: 1, step: 0.05 })),
-      hint('Cada pantalla de la Interfaz puede tener su propia música (por ejemplo, el menú principal).')));
-    const ev = section('Sonidos automáticos del juego', help("**Sonidos automáticos del juego**\nSección de configuración: Sonidos automáticos del juego.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/audio-sonidos-automaticos-del-juego.gif"));
+      hint('Cada pantalla de la Interfaz puede tener su propia música (por ejemplo, el menú principal). ★ = tuyo (importado, descargado o generado).')));
+    const ev = section('Sonidos automáticos del juego', help("**Sonidos automáticos del juego**\nEl sonido que suena en cada acción del jugador. Pulsa el desplegable y escribe para buscar entre todos tus sonidos."));
     for (const [k, label] of Object.entries(SOUND_EVENTS)) {
-      ev.append(row(label, select(sfx, a.events[k] || '', (v) => { a.events[k] = v; this.app.commit('Sonido de evento'); }),
-        button('▶', () => { const id = a.events[k]; const s = all.find((x) => x.id === id); if (s) this.preview(s); }, 'small')));
+      ev.append(row(label, searchSelect(this.soundOptions(null), a.events[k] || '', (v) => { a.events[k] = v; this.app.commit('Sonido de evento'); }),
+        button('▶', () => { const id = a.events[k]; if (id) playRef(id); }, 'small')));
     }
     R.append(ev);
+
+    // ---- sonidos propios con nombre (como las animaciones extra) ----
+    a.custom ??= [];
+    const cs = section(`🎭 Sonidos propios (${a.custom.length})`, help("**Sonidos propios**\nCrea un sonido con nombre (por ejemplo «jadeo», «alarma», «risa_malvada») con una o varias variantes. Cada vez que suene se elige una (al azar o por turno).\n\n**Cómo se usan**\n- Desde un micro-código: `api.sound.play('jadeo')` o `self.playSound('jadeo')`.\n- Desde las reglas de «Sonidos por condiciones».\n- En cualquier desplegable de sonidos aparecen arriba con 🎭."));
+    a.custom.forEach((c, i) => {
+      const vars = el('div', { class: 'btn-row', style: { flexWrap: 'wrap' } },
+        ...(c.sounds || []).map((ref, j) => el('span', { class: 'btn-row', style: { gap: '2px' } },
+          searchSelect(this.soundOptions('sfx').filter(([v]) => v !== c.name), ref, (v) => { if (v) c.sounds[j] = v; else c.sounds.splice(j, 1); this.app.commit('Variante de sonido'); this.renderRight(); }),
+          button('✕', () => { c.sounds.splice(j, 1); this.app.commit('Quitar variante'); this.renderRight(); }, 'small danger'))),
+        button('+ variante', () => { c.sounds.push(''); this.renderRight(); }, 'small'));
+      cs.append(el('div', { class: 'mat-row' },
+        row('Nombre', text(c.name, (v) => { c.name = v.trim().replace(/\s+/g, '_') || 'sonido'; this.app.commit('Nombre del sonido'); this.renderRight(); }), button('▶', () => playRef(c.name), 'small', 'Escuchar (una variante)')),
+        row('Variantes', vars),
+        row('', check(c.random !== false, (v) => { c.random = v; this.app.commit('Variantes al azar'); }, '🔀 Al azar (si no, por turno)')),
+        row('Volumen', slider(c.volume ?? 1, (v, d) => { c.volume = v; if (d) this.app.commit('Volumen'); }, { min: 0, max: 2, step: 0.05 })),
+        el('code', { class: 'hint' }, `api.sound.play('${c.name}')`),
+        button('🗑 Quitar', () => { a.custom.splice(i, 1); this.app.commit('Quitar sonido propio'); this.renderRight(); }, 'small danger')));
+    });
+    cs.append(button('+ Sonido propio', () => { const n = 'sonido_' + (a.custom.length + 1); a.custom.push(newCustomSound({ name: n, sounds: [''] })); this.app.commit('Sonido propio'); this.renderRight(); }, 'small primary'));
+    R.append(cs);
+
+    // ---- reglas: sonidos por condiciones (como las reglas de animación) ----
+    a.rules ??= [];
+    const rs = section(`⚡ Sonidos por condiciones (${a.rules.length})`, help("**Sonidos por condiciones**\nComo las reglas de animación, pero con sonidos. Ejemplos:\n- **Al hacer algo**: «Saltar · cuando vida < 30 → jadeo» (sustituye al sonido normal de saltar).\n- **Al empezar a cumplirse**: «En el agua → chapuzón» (suena una vez al entrar).\n- **Mientras se cumpla**: «Vida < 25 → latido» o «Corriendo → respiración»: suena en bucle y se apaga suave cuando deja de cumplirse.\n\n«Esperar» evita que se repita demasiado seguido. En las cinemáticas no suenan."));
+    a.rules.forEach((r, i) => {
+      const cond = (r.cond ??= { kind: 'health', op: '<', value: 30 });
+      const numeric = cond.kind === 'health';
+      rs.append(el('div', { class: 'mat-row' },
+        row('Cuándo', select(SOUND_RULE_WHEN, r.when || 'event', (v) => { r.when = v; this.app.commit('Regla de sonido'); this.renderRight(); })),
+        r.when === 'event' ? row('Al', select(Object.entries(SOUND_EVENTS), r.event || 'jump', (v) => { r.event = v; this.app.commit('Regla de sonido'); })) : null,
+        row(r.when === 'event' ? 'Si' : 'Condición', select(SOUND_CONDS, cond.kind || 'always', (v) => { cond.kind = v; this.app.commit('Regla de sonido'); this.renderRight(); }),
+          numeric ? select(COND_OPS, cond.op || '<', (v) => { cond.op = v; this.app.commit('Regla de sonido'); }) : null,
+          numeric ? num(cond.value ?? 30, (v) => { cond.value = v; this.app.commit('Regla de sonido'); }, { step: 1, min: 0 }) : null),
+        row('Sonido', searchSelect(this.soundOptions(null), r.sound || '', (v) => { r.sound = v; this.app.commit('Regla de sonido'); }), button('▶', () => r.sound && playRef(r.sound), 'small')),
+        r.when === 'event' ? row('', check(r.replace !== false, (v) => { r.replace = v; this.app.commit('Regla de sonido'); }, 'Sustituye al sonido normal')) : null,
+        row('Volumen', slider(r.volume ?? 1, (v, d) => { r.volume = v; if (d) this.app.commit('Volumen'); }, { min: 0, max: 2, step: 0.05 })),
+        r.when !== 'while' ? row('Esperar (s)', num(r.cooldown || 0, (v) => { r.cooldown = Math.max(0, v); this.app.commit('Regla de sonido'); }, { step: 0.5, min: 0 })) : null,
+        button('🗑 Quitar regla', () => { a.rules.splice(i, 1); this.app.commit('Quitar regla'); this.renderRight(); }, 'small danger')));
+    });
+    rs.append(el('div', { class: 'btn-row' },
+      button('+ Al hacer algo', () => { a.rules.push(newSoundRule({ when: 'event' })); this.app.commit('Regla de sonido'); this.renderRight(); }, 'small primary'),
+      button('+ Al empezar', () => { a.rules.push(newSoundRule({ when: 'start', cond: { kind: 'swimming' } })); this.app.commit('Regla de sonido'); this.renderRight(); }, 'small'),
+      button('+ Mientras', () => { a.rules.push(newSoundRule({ when: 'while', cond: { kind: 'health', op: '<', value: 25 } })); this.app.commit('Regla de sonido'); this.renderRight(); }, 'small')));
+    R.append(rs);
     const imp = (this.project.sounds || []);
     if (imp.length) {
       const sec = section('Sonidos importados', help("**Sonidos importados**\nSección de configuración: Sonidos importados.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/audio-sonidos-importados.gif"));

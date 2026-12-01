@@ -8,7 +8,7 @@ const refOptions = (P, type, self) => {
   switch (type) {
     case 'entity': return (P.entities || []).filter((e) => e !== self).map((e) => [e.id, `${e.name} · ${e.type}`]);
     case 'item': return (P.items || []).map((i) => [i.id, i.name]);
-    case 'sound': return [...BUILTIN_SOUNDS.map((x) => [x.id, x.name]), ...(P.sounds || []).map((x) => [x.id, x.name])];
+    case 'sound': return [...(P.audio?.custom || []).map((c) => [c.name, '🎭 ' + c.name]), ...BUILTIN_SOUNDS.map((x) => [x.id, x.name]), ...(P.sounds || []).map((x) => [x.id, x.name])];
     case 'character': return (P.characters || []).map((c) => [c.id, c.name]);
     case 'model': return (P.models || []).map((m) => [m.id, m.name]);
     case 'image': return Object.entries(P.assets || {}).filter(([, a]) => IMG.test(a.ext || '')).map(([id, a]) => [id, a.name || id]);

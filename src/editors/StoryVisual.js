@@ -3,7 +3,7 @@
 //   🔗 Nodos: cajas unidas con flechas (cuando… → si… → entonces…)
 //   { } Código: el JSON de siempre
 // Las tres cambian los mismos datos.
-import { el, row, button, num, text, check, select, hint, textarea, vec3 } from '../ui/ui.js';
+import { el, row, button, num, text, check, select, hint, textarea, vec3, searchSelect } from '../ui/ui.js';
 import { STORY_EVENTS } from '../engine/StorySystem.js';
 import { BUILTIN_SOUNDS } from '../engine/AudioSystem.js';
 
@@ -120,7 +120,7 @@ function opts(ctx, type) {
     case 'chapter': return [['', '—'], ...S.chapters.map((q) => [q.id, '📖 ' + (q.name || q.id)])];
     case 'trigger': return [['', '—'], ...S.triggers.map((q) => [q.id, '⚡ ' + (q.name || q.id)])];
     case 'script': return [['', '—'], ...(P.scripts || []).map((s) => [s.name, '⚙️ ' + s.name])];
-    case 'sound': return [['', '—'], ...BUILTIN_SOUNDS.map((s) => [s.id, '🔊 ' + s.name]), ...(P.sounds || []).map((s) => [s.name || s.id, '🎵 ' + (s.name || s.id)])];
+    case 'sound': return [['', '—'], ...(P.audio?.custom || []).map((c) => [c.name, '🎭 ' + c.name]), ...BUILTIN_SOUNDS.map((s) => [s.id, '🔊 ' + s.name]), ...(P.sounds || []).map((s) => [s.name || s.id, '🎵 ' + (s.name || s.id)])];
     default: return null;
   }
 }
@@ -134,8 +134,7 @@ export function field(ctx, obj, [key, label, type, def]) {
   const o = opts(ctx, type);
   if (o) {
     // lista de cosas del juego (y se puede escribir otro nombre)
-    const sel = select(keep(o, cur), cur || '', (v) => { if (v === '✎') { const n = prompt(label, cur || ''); if (n !== null) set(n); ctx.rerender?.(); } else set(v); });
-    sel.append(el('option', { value: '✎' }, '✎ Escribir otro…'));
+    const sel = searchSelect([...keep(o, cur).filter(([v]) => v === ''), ['✎', '✎ Escribir otro…'], ...keep(o, cur).filter(([v]) => v !== '')], cur || '', (v) => { if (v === '✎') { const n = prompt(label, cur || ''); if (n !== null) set(n); ctx.rerender?.(); } else set(v); });
     return row(label, sel);
   }
   switch (type) {

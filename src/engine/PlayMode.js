@@ -1401,6 +1401,13 @@ export class PlayMode {
       if (this.vehicles.driving) { this.vehicles.update(dt); this.p.cooldown -= dt; }
       else if (this.vehicles.leaving) { this.vehicles.updateLeave(dt); this.p.cooldown -= dt; }
       else { this._updatePlayer(dt); this.vehicles.afterPlayer(dt); }
+      // reglas de sonido (🎵 Audio → Sonidos por condiciones): no durante las cinemáticas
+      if (this.audio) {
+        const ss = (this._sndState ??= { health: this.p.health });
+        ss.driving = !!this.vehicles.driving; ss.night = (this.env?.nightK ?? 0) > 0.5; ss.health = this.p.health;
+        this.audio.stateFn ??= () => this._sndState;
+        if (this.story?.cin) this.audio.stopRuleLoops(); else this.audio.updateRules(ss);
+      }
       (this.physics ??= new Physics(this)).update(dt);
       this._waterContacts(dt);
       this.vehicles.tick(dt);
@@ -1680,7 +1687,10 @@ export class PlayMode {
     // apuntando (clic derecho) o con arma de fuego: el personaje mira hacia la cámara y se mueve de lado (estrafe)
     const armed = this._armed();
     // estado para las reglas de animación (sustituciones por condición: salud, movimiento…)
-    this.playerAnim?.setState?.({ health: p.health, maxHealth: p.maxHealth, moving, running, onGround: p.onGround, swimming: p.swimming || p.diving, armed });
+    const st = { health: p.health, maxHealth: p.maxHealth, moving, running, onGround: p.onGround, swimming: p.swimming || p.diving, armed };
+    this.playerAnim?.setState?.(st);
+    // reglas de sonido (🎵 Audio → Sonidos por condiciones)
+    this._sndState = { ...st, night: (this.env?.nightK ?? 0) > 0.5, driving: false };
     const speed = p.speed * (running ? 1.7 : 1) * (inLiquid ? liquid.speed || 0.6 : 1) * (this.playerAnim?.speedMultiplier?.() ?? 1);
     // autogiro (ajuste de la escena): el personaje gira siempre con la cámara
     const autoTurn = !!this.project.player?.autoTurn && !this.story?.cin;
@@ -1964,7 +1974,7 @@ export class PlayMode {
     this._occT = now;
     this._occ ??= new Map();       // objeto → { list: [[malla, materialOriginal, materialSemitransparente]], f, want }
     const p = this.p;
-    const hit = new Set();
+    const hit = new Set(), hitH = new Set(), near = new Set();
     // solo jugando: en cinemáticas (aunque la cámara siga al jugador), menús o pausa no se vuelve nada transparente
     const playing = this.started && !this.ended && !this.story?.cin && !this.ui?.paused;
     if (cam && playing && (this.camMode !== 'first' || this.vehicles?.driving)) {
@@ -1999,12 +2009,30 @@ export class PlayMode {
           for (const h of cands) {
             if (!ray.ray.intersectsBox(h._occBox)) continue;
             const r = ray.intersectObject(h.object, true).find((x) => x.object.isMesh && !x.object.isSprite && !x.object.userData.particleHelper && seen(x.object, h.object));
-            if (r) hit.add(h.object);
+            if (r) { hit.add(h.object); hitH.add(h); }
+          }
+        }
+      }
+      // las piezas pegadas a la que tapa (paredes de al lado, esquinas, el resto de la fachada) también se aclaran, menos
+      if (hitH.size) {
+        const camD = cam.distanceTo(target) + 0.5, tmpC = new V(), grow = new THREE.Box3();
+        for (const h of this.handles) {
+          if (hitH.has(h) || !h._occBox || h.destroyed || !h.object?.parent || h.object.visible === false) continue;
+          if (h.type === 'npc' || h.type === 'trigger' || h.type === 'pickup' || h.type === 'spawn' || h.type === 'light' || h.type === 'particles') continue;
+          const b = h._occBox, sz = b.getSize(tmpC);
+          if (sz.y < 0.6) continue;                                   // suelos y techos no: solo lo que se levanta (paredes, columnas…)
+          if (b.getCenter(tmpC).distanceTo(cam) > camD) continue;    // lo que queda detrás del jugador, no
+          for (const o of hitH) {
+            const hb = o._occBox;
+            if (!grow.copy(hb).expandByScalar(0.2).intersectsBox(b)) continue;
+            if (Math.min(b.max.y, hb.max.y) - Math.max(b.min.y, hb.min.y) < 0.4) continue;   // a la misma altura (no la planta de arriba o de abajo)
+            near.add(h.object);
+            break;
           }
         }
       }
     }
-    for (const obj of hit) {
+    for (const obj of [...hit, ...near]) {
       let st = this._occ.get(obj);
       if (!st) {
         this.batcher?.release(obj);   // fuera del dibujo por lotes para poder cambiar su material
@@ -2022,10 +2050,10 @@ export class PlayMode {
         st = { list, f: 1 };
         this._occ.set(obj, st);
       }
-      st.want = 0.28;
+      st.want = hit.has(obj) ? 0.28 : 0.6;   // la que tapa, muy transparente; las de al lado, menos
     }
     for (const [obj, st] of this._occ) {
-      if (!hit.has(obj)) st.want = 1;
+      if (!hit.has(obj) && !near.has(obj)) st.want = 1;
       st.f += Math.sign(st.want - st.f) * Math.min(Math.abs(st.want - st.f), dt * 5);
       if (st.want === 1 && st.f >= 0.999) {
         for (const [m, orig, faded, vis] of st.list) {

@@ -30,7 +30,7 @@ import { scriptParamsUI } from '../ui/ScriptParams.js';
 import { clone, DEG, round, disposeObject, uid } from '../engine/utils.js';
 import { ensureProjectParts, pickVariant } from '../engine/PartSystem.js';
 import { PAINT_BRUSHES, PAINT_BLENDS, newPaintLayer, newStroke, applyEntityPaint, migratePaint, paintStrokeCount } from '../engine/PaintSystem.js';
-import { el, section, row, button, num, text, color, check, select, vec3, listItem, clear, hint, slider, help } from '../ui/ui.js';
+import { el, section, row, button, num, text, color, check, select, vec3, listItem, clear, hint, slider, help, searchSelect } from '../ui/ui.js';
 
 export class SceneEditor {
   constructor(app) {
@@ -2254,7 +2254,7 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
         row('Deformación', slider(vh.deform ?? kd.deform ?? 0.6, (v, d) => { vh.deform = v; if (d) commit('Deformación', false); }, { min: 0, max: 1, step: 0.05 })),
         row('Daño que recibe', slider(vh.damage ?? 1, (v, d) => { vh.damage = v; if (d) commit('Daño', false); }, { min: 0, max: 3, step: 0.1 })),
         row('Poder destructor', select([['0', '🕊 Inofensivo (no hace daño)'], ['0.5', 'Suave'], ['1', 'Normal'], ['2', 'Fuerte'], ['4', '💥 Destructor']], String(RAM_STEP(vh.ram ?? kd.ram ?? 1)), (v) => { vh.ram = +v; commit('Poder destructor', false); })),
-        row('Claxon (F)', select(BUILTIN_SOUNDS.filter((x) => x.kind === 'sfx').map((x) => [x.id, x.name]).concat((this.project.sounds || []).map((x) => [x.id, x.name])), vh.horn || kd.horn || 'b_horn', (v) => { vh.horn = v; commit('Claxon', false); })),
+        row('Claxon (F)', searchSelect((this.project.audio?.custom || []).map((c) => [c.name, '🎭 ' + c.name]).concat(BUILTIN_SOUNDS.filter((x) => x.kind === 'sfx').map((x) => [x.id, x.name])).concat((this.project.sounds || []).map((x) => [x.id, x.name])), vh.horn || kd.horn || 'b_horn', (v) => { vh.horn = v; commit('Claxon', false); })),
         row('Luces', select([['auto', '🌙 Automáticas (de noche)'], ['on', 'Siempre encendidas'], ['off', 'Apagadas']], vh.lights || 'auto', (v) => { vh.lights = v; commit('Luces', false); })),
         row('Agarre', slider(vh.grip ?? kd.grip ?? 6, (v, d) => { vh.grip = v; if (d) commit('Agarre', false); }, { min: 0.5, max: 12, step: 0.5 })),
         row('Masa (kg)', num(vh.mass ?? ({ ground: 1200, water: 900, heli: 1600, plane: 1000 }[kd.mode]), (v) => { vh.mass = Math.max(50, v); commit('Masa', false); }, { step: 50, min: 50 })),

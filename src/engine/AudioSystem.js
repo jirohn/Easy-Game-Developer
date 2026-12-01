@@ -189,6 +189,26 @@ export const BUILTIN_SOUNDS = [
 ];
 
 // Sonidos que el juego reproduce solo en cada evento (se cambian en la pestaña Audio)
+import { condTrue } from './AnimRules.js';
+
+// Condiciones para las reglas de sonido (las mismas que las de animación y alguna más)
+export const SOUND_CONDS = [
+  ['health', 'Vida (health)'], ['moving', 'En movimiento'], ['running', 'Corriendo'], ['onGround', 'En el suelo'],
+  ['swimming', 'En el agua'], ['armed', 'Con arma en la mano'], ['night', 'De noche'], ['driving', 'Conduciendo'], ['always', 'Siempre'],
+];
+export const SOUND_RULE_WHEN = {
+  event: 'Al hacer algo (saltar, atacar…)',
+  start: 'Al empezar a cumplirse',
+  while: 'Mientras se cumpla (en bucle)',
+};
+export function newSoundRule(o = {}) {
+  return { id: 'srule_' + Math.random().toString(36).slice(2, 9), when: 'event', event: 'jump', cond: { kind: 'health', op: '<', value: 30 }, sound: '', replace: true, volume: 1, cooldown: 0, ...o };
+}
+export function newCustomSound(o = {}) {
+  return { id: 'csnd_' + Math.random().toString(36).slice(2, 9), name: 'mi_sonido', sounds: [], random: true, volume: 1, ...o };
+}
+const condOk = (c, st) => (!c || !c.kind || c.kind === 'always' ? true : condTrue(c, st));
+
 export const SOUND_EVENTS = {
   jump: 'Saltar', coin: 'Sumar a un contador', pickup: 'Recoger objeto', attack: 'Atacar', shoot: 'Disparar',
   hit: 'Golpear algo', hurt: 'Recibir daño', break: 'Romper algo', build: 'Construir', door: 'Abrir puerta',
@@ -228,9 +248,18 @@ export class AudioEngine {
 
   unlock() { if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {}); }
 
-  find(ref) {
+  find(ref, depth = 0) {
     if (!ref) return null;
     const r = String(ref).toLowerCase();
+    // sonido propio con nombre (varias variantes): elige una
+    const cs = (this.project.audio?.custom || []).find((c) => c.id === ref || String(c.name || '').toLowerCase() === r);
+    if (cs && depth < 3) {
+      const list = (cs.sounds || []).filter(Boolean);
+      if (!list.length) return null;
+      cs._i = cs.random !== false ? Math.floor(Math.random() * list.length) : ((cs._i ?? -1) + 1) % list.length;
+      const d = this.find(list[cs._i], depth + 1);
+      return d ? { ...d, volume: (d.volume ?? 1) * (cs.volume ?? 1) } : null;
+    }
     const all = [...(this.project.sounds || []), ...BUILTIN_SOUNDS];
     return all.find((s) => s.id === ref) || all.find((s) => s.name.toLowerCase() === r) || all.find((s) => s.name.toLowerCase().includes(r)) || null;
   }
@@ -324,11 +353,68 @@ export class AudioEngine {
 
   // Sonido de un evento del juego (según la configuración del proyecto)
   event(name, opts = {}) {
+    // reglas «al hacer algo»: pueden sustituir el sonido normal según una condición (p. ej. saltar con poca vida)
+    const st = this.stateFn?.() || {};
+    let replaced = false;
+    for (const r of this.project.audio?.rules || []) {
+      if (r.when !== 'event' || r.event !== name || !r.sound || !condOk(r.cond, st)) continue;
+      if (!this._cool(r)) continue;
+      this.play(r.sound, { throttle: 0.05, volume: r.volume ?? 1, ...opts });
+      if (r.replace !== false) replaced = true;
+    }
+    if (replaced) return;
     const ref = (this.project.audio || defaultAudio()).events?.[name] ?? defaultAudio().events[name];
     if (ref) this.play(ref, { throttle: name === 'hurt' ? 0.35 : 0.05, ...opts });
   }
 
+  _cool(r) {
+    const now = this.ctx?.currentTime ?? 0;
+    this._ruleT ??= new Map();
+    if (r.cooldown > 0 && now - (this._ruleT.get(r.id) ?? -1e9) < r.cooldown) return false;
+    this._ruleT.set(r.id, now);
+    return true;
+  }
+
+  // Reglas «al empezar a cumplirse» y «mientras se cumpla» (las llama el juego en cada fotograma)
+  updateRules(state) {
+    const rules = this.project.audio?.rules || [];
+    if (!rules.length || !this.ctx) return;
+    this._prev ??= new Map();
+    this._loops ??= new Map();
+    for (const r of rules) {
+      if (r.when === 'event' || !r.sound) continue;
+      const on = condOk(r.cond, state);
+      const was = this._prev.get(r.id) || false;
+      this._prev.set(r.id, on);
+      if (r.when === 'start') { if (on && !was && this._cool(r)) this.play(r.sound, { volume: r.volume ?? 1, throttle: 0.05 }); continue; }
+      // mientras: bucle que entra y sale suave
+      const L = this._loops.get(r.id);
+      if (on && !L) {
+        const slot = { pending: true };
+        this._loops.set(r.id, slot);
+        this.play(r.sound, { volume: 0.0001, loop: true, throttle: 0 }).then((h) => {
+          if (!h) { this._loops.delete(r.id); return; }
+          slot.h = h; slot.pending = false;
+          const t = this.ctx.currentTime, v = (r.volume ?? 1) * (h.def?.volume ?? 1);
+          h.gain.gain.cancelScheduledValues(t); h.gain.gain.setValueAtTime(0.0001, t); h.gain.gain.linearRampToValueAtTime(Math.max(0.0001, r.volume ?? 1), t + 0.4);
+          if (slot.stop) this._fadeOut(slot);
+        });
+      } else if (!on && L) { L.stop = true; this._loops.delete(r.id); if (!L.pending) this._fadeOut(L); }
+    }
+  }
+
+  _fadeOut(slot) {
+    const h = slot.h;
+    if (!h) return;
+    const t = this.ctx.currentTime;
+    h.gain.gain.cancelScheduledValues(t); h.gain.gain.setValueAtTime(h.gain.gain.value, t); h.gain.gain.linearRampToValueAtTime(0.0001, t + 0.5);
+    setTimeout(() => h.stop(), 600);
+  }
+
+  stopRuleLoops() { for (const L of this._loops?.values() || []) { L.stop = true; if (!L.pending) this._fadeOut(L); } this._loops?.clear(); }
+
   dispose() {
+    this.stopRuleLoops?.();
     this.stopMusic(0.05);
     try { this.ctx?.close(); } catch { /* nada */ }
   }

@@ -6,6 +6,12 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🧱 **Transparencia de la cámara más natural**: cuando una pared tapa al jugador se aclara mucho, y las piezas pegadas a ella (el resto de la fachada, esquinas, columnas a la misma altura) también se aclaran, pero menos. Los suelos, techos y otras plantas no se tocan.
+- ⚡ **Sonidos por condiciones** (🎵 Audio), como las reglas de animación: «Al hacer algo» (p. ej. saltar con vida < 30 → jadeo, sustituyendo el sonido normal), «Al empezar a cumplirse» (entrar en el agua → chapuzón) y «Mientras se cumpla» en bucle (corriendo → respiración, vida baja → latido). Condiciones: vida, en movimiento, corriendo, en el suelo, en el agua, con arma, de noche, conduciendo o siempre. No suenan en las cinemáticas.
+- 🎭 **Sonidos propios con nombre**: un nombre («jadeo», «alarma»…) con varias variantes (al azar o por turno). Se usan desde las reglas, en cualquier desplegable de sonidos o desde un micro-código: `api.sound.play('jadeo')`.
+- 🔎 **Desplegables de sonido con buscador** (como los de modelos) en Audio, Interfaz, vehículos (claxon), historia y parámetros de micro-códigos.
+
+### Anteriores (v0.1.49)
 - 🎨 **Capas de material en 🧩 Parts y 📦 Modelos**: pon varios materiales uno encima de otro (madera con musgo arriba, metal con manchas de óxido, pared con suciedad abajo, nieve…). Cada capa tiene textura (de las incluidas o una imagen tuya), color, relieve, opacidad, rugosidad, metal y brillo, y cubre todo, solo arriba, solo abajo, a manchas o solo los lados.
   - Las capas se **pliegan y despliegan** (▾/▸), se encienden o apagan (👁) y se **ordenan arrastrándolas** por ⠿: la de más arriba de la lista se ve encima.
   - Capas rápidas: + Óxido, + Musgo, + Suciedad, + Nieve, + Pintura, + Madera.

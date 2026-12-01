@@ -3,7 +3,7 @@ import { UI_ROLES, UI_TYPES, UI_ACTIONS, UI_BINDS, HUD_PARTS, UI_CSS, newElement
 import { BUILTIN_SOUNDS } from '../engine/AudioSystem.js';
 import { AssetStore } from '../engine/AssetStore.js';
 import { uid } from '../engine/utils.js';
-import { el, section, row, button, select, slider, text, textarea, color, check, num, clear, hint, listItem, help } from '../ui/ui.js';
+import { el, section, row, button, select, slider, text, textarea, color, check, num, clear, hint, listItem, help, searchSelect } from '../ui/ui.js';
 import { withBadge } from '../ui/Loading.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -171,7 +171,7 @@ export class UIEditor {
     if (this.view === 'app') return this.renderAppSettings(R);
     const s = this.screen, e = this.sel;
     if (!s) return;
-    const sounds = (kind) => [['', '— Ninguna —'], ...[...(this.project.sounds || []), ...BUILTIN_SOUNDS].filter((x) => x.kind === kind).map((x) => [x.id, x.name])];
+    const sounds = (kind) => [['', '— Ninguna —'], ...(kind === 'sfx' ? (this.project.audio?.custom || []).map((c) => [c.name, '🎭 ' + c.name]) : []), ...[...(this.project.sounds || []), ...BUILTIN_SOUNDS].filter((x) => x.kind === kind).map((x) => [x.id, x.name])];
     const screens = this.ui.screens.map((x) => [x.name, x.name]);
     const up = (label, full = false) => { this.app.commit(label); full ? this.renderPanels() : this.renderCenter(); };
 
@@ -199,8 +199,8 @@ export class UIEditor {
         const act = section('Al pulsar', help("**Al pulsar**\nSección de configuración: Al pulsar.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-al-pulsar.gif"));
         act.append(row('Acción', select(UI_ACTIONS, e.action, (v) => { e.action = v; up('Acción', true); })));
         if (['open', 'popup'].includes(e.action)) act.append(row('Pantalla', select([['', '—'], ...screens], e.target, (v) => { e.target = v; up('Destino'); })));
-        if (e.action === 'sound') act.append(row('Sonido', select(sounds('sfx'), e.target, (v) => { e.target = v; up('Destino'); })));
-        if (e.action === 'music') act.append(row('Música', select(sounds('music'), e.target, (v) => { e.target = v; up('Destino'); })));
+        if (e.action === 'sound') act.append(row('Sonido', searchSelect(sounds('sfx'), e.target || '', (v) => { e.target = v; up('Destino'); })));
+        if (e.action === 'music') act.append(row('Música', searchSelect(sounds('music'), e.target || '', (v) => { e.target = v; up('Destino'); })));
         if (e.action === 'message') act.append(row('Mensaje', text(e.target, (v) => { e.target = v; up('Destino'); }, { placeholder: 'comprar' })), hint("En un micro-código: function onMessage(self, msg) { if (msg === 'comprar') { … } }"));
         act.append(hint(`También desde un micro-código: api.ui.onClick('${s.name}', '${e.name}', () => { … })`));
         R.append(act);
@@ -227,7 +227,7 @@ export class UIEditor {
       sec.append(row('Oscurecer', slider(s.bgOpacity, (v, d) => { s.bgOpacity = v; if (d) up('Fondo'); else this.renderCenter(); }, { min: 0, max: 1, step: 0.05 })));
       sec.append(row('Imagen', button(s.bgImage ? 'Cambiar' : 'Elegir', () => this.pickImage((id) => { s.bgImage = id; up('Imagen'); }), 'small'), s.bgImage ? button('Quitar', () => { s.bgImage = null; up('Imagen'); }, 'small') : null));
       sec.append(check(s.pauseGame, (v) => { s.pauseGame = v; up('Pausa'); }, 'Pausa el juego mientras está abierta'));
-      sec.append(row('Música', select(sounds('music'), s.music || '', (v) => { s.music = v; up('Música'); })));
+      sec.append(row('Música', searchSelect(sounds('music'), s.music || '', (v) => { s.music = v; up('Música'); })));
     } else sec.append(hint('El HUD se ve siempre por encima del juego. Pon aquí textos, barras o botones (por ejemplo, "Monedas: {Monedas}").'));
     R.append(sec);
     R.append(el('div', { class: 'btn-row' },
