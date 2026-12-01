@@ -2061,20 +2061,24 @@ export class PlayMode {
       }
       // las piezas pegadas a la que tapa (paredes de al lado, esquinas, el resto de la fachada) también se aclaran, menos
       if (hitH.size) {
-        const camD = cam.distanceTo(target) + 0.5, tmpC = new V(), grow = new THREE.Box3();
+        const camD = cam.distanceTo(target) + 0.5, tmpC = new V(), grow = new THREE.Box3(), segP = new V();
         for (const h of this.handles) {
           if (hitH.has(h) || !h._occBox || h.destroyed || !h.object?.parent || h.object.visible === false) continue;
           if (h.type === 'npc' || h.type === 'trigger' || h.type === 'pickup' || h.type === 'spawn' || h.type === 'light' || h.type === 'particles') continue;
           const b = h._occBox, sz = b.getSize(tmpC);
           if (sz.y < 0.6) continue;                                   // suelos y techos no: solo lo que se levanta (paredes, columnas…)
           if (b.getCenter(tmpC).distanceTo(cam) > camD) continue;    // lo que queda detrás del jugador, no
+          // a la altura del jugador (no la planta de arriba o de abajo)
+          if (Math.min(b.max.y, p.pos.y + p.height + 0.6) - Math.max(b.min.y, p.pos.y - 0.2) < 0.4) continue;
+          let isNear = false;
+          // pegada (o casi: hasta 1 m) a una pieza que tapa…
           for (const o of hitH) {
             const hb = o._occBox;
-            if (!grow.copy(hb).expandByScalar(0.2).intersectsBox(b)) continue;
-            if (Math.min(b.max.y, hb.max.y) - Math.max(b.min.y, hb.min.y) < 0.4) continue;   // a la misma altura (no la planta de arriba o de abajo)
-            near.add(h.object);
-            break;
+            if (grow.copy(hb).expandByScalar(1.0).intersectsBox(b) && Math.min(b.max.y, hb.max.y) - Math.max(b.min.y, hb.min.y) >= 0.4) { isNear = true; break; }
           }
+          // …o muy cerca de la línea entre la cámara y el jugador (lo que casi tapa)
+          if (!isNear) for (let k = 0; k <= 6 && !isNear; k++) { segP.lerpVectors(cam, target, k / 6); if (b.distanceToPoint(segP) < 1.3) isNear = true; }
+          if (isNear) near.add(h.object);
         }
       }
     }

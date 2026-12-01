@@ -6,6 +6,10 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🧱 **Más paredes semitransparentes alrededor del jugador**: además de la que lo tapa, se aclaran (menos) las piezas a menos de 1 m de ella y las que están muy cerca de la línea entre la cámara y el jugador, a su misma altura. Antes solo se aclaraban las pegadas justo a la que tapaba.
+- 🎼 **Nuevo sonido de la presentación (logo NIR)**: en vez del arpegio tipo «aviso de megafonía», un acorde amplio que florece en estéreo, un soplo de aire que crece hacia el logo y, al asentarse, un golpe grave suave con una única campana de cristal y una cola de reverb larga.
+
+### Anteriores (v0.1.52)
 - 🔎 **Buscador de sonidos arreglado**: no encontraba nada (p. ej. «car») porque el filtro «Efectos de sonido» dejaba fuera la mayoría de sonidos, que no indican su tipo. Ahora, si con los filtros no sale nada, se reintenta sin el filtro de tipo y, si hace falta, sin el de licencia (avisando de qué se quitó). Además busca también en **Wikimedia Commons** (todo libre, también para juegos comerciales), con autor y licencia de cada sonido.
 
 ### Anteriores (v0.1.51)
