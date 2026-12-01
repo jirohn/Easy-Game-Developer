@@ -1895,7 +1895,9 @@ export class PlayMode {
     this._occ ??= new Map();       // objeto → { list: [[malla, materialOriginal, materialSemitransparente]], f, want }
     const p = this.p;
     const hit = new Set();
-    if (cam && (this.camMode !== 'first' || this.vehicles?.driving)) {
+    // solo jugando: en cinemáticas (aunque la cámara siga al jugador), menús o pausa no se vuelve nada transparente
+    const playing = this.started && !this.ended && !this.story?.cin && !this.ui?.paused;
+    if (cam && playing && (this.camMode !== 'first' || this.vehicles?.driving)) {
       const pts = [target, new V(p.pos.x, p.pos.y + 0.3, p.pos.z), new V(p.pos.x, p.pos.y + p.height, p.pos.z)];
       const seg = new THREE.Box3().setFromPoints([cam, ...pts]).expandByScalar(0.3);
       const ray = this._occRay ||= new THREE.Raycaster();

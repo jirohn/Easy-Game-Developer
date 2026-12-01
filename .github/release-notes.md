@@ -6,6 +6,9 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🎬 **En las cinemáticas no se vuelve nada semitransparente**: las paredes que tapan al jugador solo se aclaran mientras juegas, no en cinemáticas (aunque la cámara siga al jugador), menús ni pausa.
+
+### Anteriores (v0.1.45)
 - 📋 **Lista de objetos más cómoda**: lo seleccionado (uno o varios, desde la vista 3D o la lista) sale **arriba**, en amarillo, bajo «Seleccionado»; debajo sigue el resto **en orden alfabético**. La lista se desplaza sola para que veas la selección. Mayús+clic selecciona un rango tal y como se ve en la lista.
 - 🐞 Quitado un «null» que aparecía en el panel izquierdo de Escena cuando el proyecto no tiene Parts propias.
 
