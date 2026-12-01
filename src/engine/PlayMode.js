@@ -18,7 +18,7 @@ import { Physics, physicsOf } from './Physics.js';
 import { stepDynZones, windVector, rebindDynMaterials } from './DynZones.js';
 import { WeatherSystem } from './WeatherSystem.js';
 import { rideConfig } from './VehicleRide.js';
-import { MeshCollider, solidMesh, visibleBox } from './MeshCollider.js';
+import { MeshCollider, solidMesh, visibleBox, boxLikeMesh } from './MeshCollider.js';
 // colisiones exactas ya calculadas (se reutilizan al volver a jugar si el objeto no se ha movido)
 const COLLIDER_CACHE = new Map();
 const ModelCacheSig = (m) => (m.assetId || '') + (m.scale ?? '') + (m.height ?? '') + (m.kind || '');
@@ -1409,13 +1409,28 @@ export class PlayMode {
       if (h.object.userData.surface) { this._pieceSurfaces.push(h); continue; }
       if (h.type === 'build') {
         const o = h.object, key = o.position.toArray().join() + o.rotation.y + o.scale.toArray().join();
-        if (h._boxKey !== key) {
-          h._boxKey = key;
+        // los modelos de las Parts llegan más tarde: se cuenta cuántas mallas tiene (cada segundo, no en cada fotograma)
+        if (h._nT === undefined || this.time - h._nT > 1) { h._nT = this.time; let c = 0; o.traverse((m) => { if (m.isMesh) c++; }); h._nMesh = c; }
+        const n = h._nMesh;
+        if (h._boxKey !== key + '|' + n) {
+          h._boxKey = key + '|' + n;
           h._boxes = [];
+          h._buildMesh = null;
           o.updateMatrixWorld(true);
-          o.traverse((m) => { if (m.isMesh && m.userData.solid && solidMesh(m, o)) h._boxes.push(visibleBox(m)); });
+          // cajas simples: caja (rápida); paredes con huecos, modelos propios y formas raras: sus triángulos
+          let exact = false;
+          o.traverse((m) => {
+            if (!(m.isMesh && m.userData.solid && solidMesh(m, o))) return;
+            if (boxLikeMesh(m)) h._boxes.push(visibleBox(m));
+            else exact = true;
+          });
+          if (exact) {
+            const mc = new MeshCollider(o, (m) => !!m.userData.solid && !boxLikeMesh(m));
+            if (mc.count) h._buildMesh = mc;
+          }
         }
         for (const box of h._boxes) this._colliders.push({ h, box });
+        if (h._buildMesh) this._meshColliders.push({ h, mc: h._buildMesh });
       } else if (h.type === 'npc' || h.type === 'trigger' || h.type === 'pickup' || h.data?.collisionShape === 'box') {
         this._colliders.push({ h, box: h.getBox() });
       } else if (h.type === 'vehicle' || this._isMoving(h)) {
@@ -1839,7 +1854,7 @@ export class PlayMode {
     const p = this.p;
     // cinemática: la cámara la lleva la historia
     this.story?.lateUpdate?.();
-    if (this.story?.cameraOverride(this.camera)) { if (this.playerRig) this.playerRig.root.visible = true; return; }
+    if (this.story?.cameraOverride(this.camera)) { if (this.playerRig) this.playerRig.root.visible = true; this._updateOcclusion(null, null); return; }
     if (this.camMode === 'first' && !this.vehicles?.driving) {
       // primera persona: la cámara en los ojos; el cuerpo no se ve
       const eye = new V(p.pos.x, p.pos.y + p.height * 0.92, p.pos.z);
@@ -1847,23 +1862,104 @@ export class PlayMode {
       const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
       this.camera.lookAt(eye.clone().add(new V(Math.sin(this.camYaw) * cp, -sp, Math.cos(this.camYaw) * cp)));
       this.playerRig.root.visible = false;
+      this._updateOcclusion(null, null);
       return;
     }
     if (this.camMode === 'first') this.playerRig.root.visible = false;
     const target = new V(p.pos.x, p.pos.y + (this.vehicles?.driving ? this.vehicles.active.def.camHeight : p.height * 0.85), p.pos.z);
     const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
     const desired = target.clone().add(new V(-Math.sin(this.camYaw) * cp, sp, -Math.cos(this.camYaw) * cp).multiplyScalar(this.camDist));
-    for (let i = 1; i <= 12; i++) {
-      const q = target.clone().lerp(desired, i / 12);
-      const blocked = (this.terrain.caves.columnAt(q.x, q.z) ? this.terrain.caves.solidAt(q.x, q.y - 0.25, q.z) || this.terrain.caves.solidAt(q.x, q.y + 0.25, q.z) : this.terrain.heightAt(q.x, q.z) > q.y - 0.3)
-        || this._colliders.some((c) => c.box.containsPoint(q))
-        || (this._meshColliders || []).some((c) => c.mc.sphereHit(q.x, q.y, q.z, 0.2))
-        || this._surfaces(q.x, q.z).some((sf) => q.y < sf.y + 0.25 && q.y > sf.bottom - 0.25 && sf.handle);
-      if (blocked) { desired.copy(target.clone().lerp(desired, Math.max(0.12, (i - 1) / 12))); break; }
+    // solo el terreno y las cuevas acercan la cámara; paredes y objetos no: se vuelven semitransparentes
+    const steps = Math.max(12, Math.ceil(this.camDist / 0.2));
+    for (let i = 1; i <= steps; i++) {
+      const q = target.clone().lerp(desired, i / steps);
+      const blocked = this.terrain.caves.columnAt(q.x, q.z) ? this.terrain.caves.solidAt(q.x, q.y - 0.25, q.z) || this.terrain.caves.solidAt(q.x, q.y + 0.25, q.z) : this.terrain.heightAt(q.x, q.z) > q.y - 0.3;
+      if (blocked) { desired.copy(target.clone().lerp(desired, Math.max(0.12, (i - 1) / steps))); break; }
     }
+    this._updateOcclusion(desired, target);
     this.camera.position.copy(desired);
     if (this._shake > 0) { const k = this._shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this._shake = Math.max(0, k - 0.016 * 2.5); }
     this.camera.lookAt(target);
+  }
+
+  // ---------- Lo que tapa al jugador se vuelve semitransparente ----------
+  // Rayos de la cámara a la cabeza, el pecho y los pies del jugador: lo que corten se desvanece
+  // (y vuelve a verse normal en cuanto deja de tapar).
+  _updateOcclusion(cam, target) {
+    const now = performance.now();
+    const dt = Math.min(0.1, ((now - (this._occT || now)) / 1000) || 0.016);
+    this._occT = now;
+    this._occ ??= new Map();       // objeto → { list: [[malla, materialOriginal, materialSemitransparente]], f, want }
+    const p = this.p;
+    const hit = new Set();
+    if (cam && (this.camMode !== 'first' || this.vehicles?.driving)) {
+      const pts = [target, new V(p.pos.x, p.pos.y + 0.3, p.pos.z), new V(p.pos.x, p.pos.y + p.height, p.pos.z)];
+      const seg = new THREE.Box3().setFromPoints([cam, ...pts]).expandByScalar(0.3);
+      const ray = this._occRay ||= new THREE.Raycaster();
+      const driving = this.vehicles?.driving ? this.vehicles.active?.h : null;
+      const cands = [];
+      for (const h of this.handles) {
+        if (h.destroyed || !h.object?.parent || h.object.visible === false) continue;
+        if (h.type === 'npc' || h.type === 'trigger' || h.type === 'pickup' || h.type === 'spawn' || h.type === 'light' || h.type === 'particles') continue;
+        if (h === driving) continue;
+        const O = h.object, q = O.quaternion, ps = O.position, k = h._occK ||= new Float64Array(8);
+        if (!h._occBox || k[0] !== ps.x || k[1] !== ps.y || k[2] !== ps.z || k[3] !== q.x || k[4] !== q.y || k[5] !== q.z || k[6] !== q.w || k[7] !== O.scale.x + O.scale.y * 3 + O.scale.z * 7) {
+          k[0] = ps.x; k[1] = ps.y; k[2] = ps.z; k[3] = q.x; k[4] = q.y; k[5] = q.z; k[6] = q.w; k[7] = O.scale.x + O.scale.y * 3 + O.scale.z * 7;
+          h._occBox = visibleBox(O, h._occBox || new THREE.Box3());
+        }
+        if (h._occBox.intersectsBox(seg)) cands.push(h);
+      }
+      // ¿se dibuja? (las mallas en lote están ocultas pero se ven a través del lote; los cutters y ayudas no)
+      const seen = (m, root) => {
+        for (let q = m; q && q !== root.parent; q = q.parent) if (q.visible === false && !q.userData.egdBatched) return false;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        return mats.some((x) => x && x.visible !== false && x.colorWrite !== false && !(x.transparent && x.opacity < 0.05));
+      };
+      if (cands.length) {
+        for (const pt of pts) {
+          const dir = pt.clone().sub(cam), len = dir.length();
+          if (len < 0.3) continue;
+          dir.divideScalar(len);
+          ray.set(cam, dir); ray.far = len - 0.25; ray.near = 0;
+          for (const h of cands) {
+            if (!ray.ray.intersectsBox(h._occBox)) continue;
+            const r = ray.intersectObject(h.object, true).find((x) => x.object.isMesh && !x.object.isSprite && !x.object.userData.particleHelper && seen(x.object, h.object));
+            if (r) hit.add(h.object);
+          }
+        }
+      }
+    }
+    for (const obj of hit) {
+      let st = this._occ.get(obj);
+      if (!st) {
+        this.batcher?.release(obj);   // fuera del dibujo por lotes para poder cambiar su material
+        const list = [];
+        obj.traverse((m) => {
+          if (!m.isMesh || !m.material) return;
+          const orig = m.material;
+          const fade = (x) => { const c = x.clone(); c.transparent = true; c.depthWrite = false; c.userData.egdOccBase = x.opacity ?? 1; return c; };
+          const faded = Array.isArray(orig) ? orig.map(fade) : fade(orig);
+          list.push([m, orig, faded]);
+          m.material = faded;
+        });
+        st = { list, f: 1 };
+        this._occ.set(obj, st);
+      }
+      st.want = 0.28;
+    }
+    for (const [obj, st] of this._occ) {
+      if (!hit.has(obj)) st.want = 1;
+      st.f += Math.sign(st.want - st.f) * Math.min(Math.abs(st.want - st.f), dt * 5);
+      if (st.want === 1 && st.f >= 0.999) {
+        for (const [m, orig, faded] of st.list) {
+          if (m.material === faded) m.material = orig;
+          for (const x of Array.isArray(faded) ? faded : [faded]) x.dispose();
+        }
+        this._occ.delete(obj);
+        continue;
+      }
+      for (const [, , faded] of st.list) for (const x of Array.isArray(faded) ? faded : [faded]) x.opacity = x.userData.egdOccBase * st.f;
+    }
   }
 
   // ---------- Jugador: vida, inventario, objetos ----------
@@ -2152,7 +2248,9 @@ export class PlayMode {
           if (h.destroyed || h === pr.owner) continue;
           if (!(h.health > 0) && !h.collidable) continue;
           if (h._meshKey && (h.data?.collisionShape || 'exact') === 'exact' && h.collidable) continue;
-          if (h.getBox().clone().expandByScalar(pr.size).containsPoint(pos)) {
+          // piezas de construcción: solo sus partes macizas (por el hueco de una puerta pasa la bala)
+          const boxes = h.type === 'build' && h._boxes ? h._boxes : [h.getBox()];
+          if (boxes.some((b) => b.clone().expandByScalar(pr.size).containsPoint(pos))) {
             if (h.health > 0) h.damage(pr.damage, this.playerHandle);
             if (h.body && !h.destroyed) this.physics.impulse(h, pr.vel.clone().normalize().multiplyScalar(2 + pr.damage * 0.25), pos);
             pr.life = 0;

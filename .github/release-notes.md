@@ -6,6 +6,10 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🚪 **Colisiones de construcciones arregladas**: las paredes con hueco (puertas, ventanas, cutters) y tus propios modelos de pared chocan con su forma real, no con una caja que tapaba el hueco. Ya se puede entrar por las puertas; las cajas simples siguen chocando como caja (rápido). Las balas también pasan por los huecos.
+- 🎥 **La cámara siempre ve al jugador**: ya no atraviesa paredes finas ni se mete dentro. Las paredes y objetos que se ponen entre la cámara y el jugador se vuelven semitransparentes y vuelven a verse normales al dejar de taparlo (solo el terreno y las cuevas acercan la cámara).
+
+### Anteriores (v0.1.41)
 - 🧱 **Sin huecos junto a barandillas y muros de media altura**: en una esquina solo recorta la pieza que tapa toda la altura de la otra. Una barandilla ya no corta un muro alto (dejaba una franja abierta por encima); ahora es la barandilla la que termina contra la cara del muro.
 
 ### Anteriores (v0.1.40)

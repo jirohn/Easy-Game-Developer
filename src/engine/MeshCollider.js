@@ -29,12 +29,43 @@ export function visibleBox(obj, target = new THREE.Box3()) {
   return target;
 }
 
+// ¿La malla es una caja alineada con los ejes del mundo? (entonces su caja de colisión es exacta y rápida)
+// Una pared con hueco de puerta, un cilindro o un modelo propio no lo son: chocan con sus triángulos.
+const _bm = new THREE.Vector3();
+export function boxLikeMesh(m) {
+  const geo = m.userData.egdLod0 || m.geometry;
+  const pos = geo?.attributes?.position;
+  if (!pos) return false;
+  const tris = (geo.index ? geo.index.count : pos.count) / 3;
+  if (tris > 12) return false;
+  // girada 0/90/180/270° (cada eje del objeto apunta a un eje del mundo)
+  const e = m.matrixWorld.elements;
+  for (const c of [0, 4, 8]) {
+    _bm.set(e[c], e[c + 1], e[c + 2]);
+    const l = _bm.length();
+    if (l < 1e-6) return false;
+    const mx = Math.max(Math.abs(_bm.x), Math.abs(_bm.y), Math.abs(_bm.z)) / l;
+    if (mx < 0.999) return false;
+  }
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const b = geo.boundingBox, E = 1e-3;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const onX = Math.abs(x - b.min.x) < E || Math.abs(x - b.max.x) < E;
+    const onY = Math.abs(y - b.min.y) < E || Math.abs(y - b.max.y) < E;
+    const onZ = Math.abs(z - b.min.z) < E || Math.abs(z - b.max.z) < E;
+    if (!(onX && onY && onZ)) return false;   // todos los vértices en las esquinas de la caja
+  }
+  return true;
+}
+
 export class MeshCollider {
-  constructor(obj) {
+  // filter(m): opcional, solo las mallas que deben entrar (las demás chocan de otra forma)
+  constructor(obj, filter = null) {
     obj.updateMatrixWorld(true);
     const tris = [];
     obj.traverse((m) => {
-      if (!solidMesh(m, obj)) return;
+      if (!solidMesh(m, obj) || (filter && !filter(m))) return;
       const geo = m.userData.egdLod0 || m.geometry;   // con LOD activo: siempre la malla completa
       const pos = geo.attributes.position, idx = geo.index;
       const n = idx ? idx.count : pos.count;
