@@ -6,6 +6,9 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🔎 **Buscador de sonidos arreglado**: no encontraba nada (p. ej. «car») porque el filtro «Efectos de sonido» dejaba fuera la mayoría de sonidos, que no indican su tipo. Ahora, si con los filtros no sale nada, se reintenta sin el filtro de tipo y, si hace falta, sin el de licencia (avisando de qué se quitó). Además busca también en **Wikimedia Commons** (todo libre, también para juegos comerciales), con autor y licencia de cada sonido.
+
+### Anteriores (v0.1.51)
 - 🤖 **Giro suave de los personajes controlados por micro-código**: al mirar hacia algo (`lookAt`) giran poco a poco en vez de dar un salto, y si el modelo tiene animaciones de giro (`idle_turn_L/R`, `run_turn_L/R`) se mezclan solas según lo rápido que giren. `lookAt(objetivo, { instant: true })` sigue girando de golpe.
 
 ### Anteriores (v0.1.50)

@@ -13,25 +13,56 @@ import { makeEntry, saveEntry } from '../engine/Gallery.js';
 // Búsqueda en Openverse (sonidos y música con licencia libre, sin cuenta). En la app de escritorio va por el
 // proceso principal; en el navegador / Android se pide directamente.
 const OV_LIC = { cc0: 'CC0 (dominio público)', pdm: 'Dominio público', by: 'CC BY (cita al autor)', 'by-sa': 'CC BY-SA (cita al autor)', 'by-nc': 'CC BY-NC (no comercial)', 'by-nd': 'CC BY-ND', 'by-nc-sa': 'CC BY-NC-SA (no comercial)', 'by-nc-nd': 'CC BY-NC-ND (no comercial)' };
-async function searchSounds(query, opts) {
-  if (window.egd?.searchSounds) return window.egd.searchSounds(query, opts);
+// (en el navegador / Android: la misma lógica que sound-search.js, pedida directamente)
+const stripHtml = (x) => String(x || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+async function ovSearch(q, { kind, page, commercial, useCategory }) {
   const u = new URL('https://api.openverse.org/v1/audio/');
-  u.searchParams.set('q', query); u.searchParams.set('page_size', '20'); u.searchParams.set('page', String(opts.page || 1)); u.searchParams.set('mature', 'false');
-  if (opts.kind === 'sfx') u.searchParams.set('category', 'sound_effect');
-  if (opts.kind === 'music') u.searchParams.set('category', 'music');
-  if (opts.commercial) u.searchParams.set('license_type', 'commercial');
+  u.searchParams.set('q', q); u.searchParams.set('page_size', '20'); u.searchParams.set('page', String(page || 1));
+  if (useCategory && kind === 'sfx') u.searchParams.set('category', 'sound_effect');
+  if (useCategory && kind === 'music') u.searchParams.set('category', 'music');
+  if (commercial) u.searchParams.set('license_type', 'commercial');
   const res = await fetch(u);
   if (!res.ok) throw new Error('El buscador respondió ' + res.status);
   const j = await res.json();
   return {
     total: j.result_count || 0, pages: j.page_count || 1,
     results: (j.results || []).map((r) => {
-      const alts = [{ url: r.url, filetype: r.filetype }, ...(r.alt_files || [])].filter((a) => a?.url);
-      const best = alts.find((a) => ['mp3', 'ogg'].includes(String(a.filetype || '').toLowerCase())) || alts[0] || {};
+      const alts = [{ url: r.url, filetype: r.filetype }, ...(r.alt_files || [])].filter((x) => x?.url);
+      const best = alts.find((x) => ['mp3', 'ogg'].includes(String(x.filetype || '').toLowerCase())) || alts[0] || {};
       const lic = String(r.license || '').toLowerCase();
-      return { id: r.id, title: r.title || 'Sin título', creator: r.creator || '', license: lic, licenseName: OV_LIC[lic] || 'CC ' + lic.toUpperCase(), licenseUrl: r.license_url || '', commercial: !/nc/.test(lic), attribution: r.attribution || '', url: best.url || r.url, filetype: String(best.filetype || '').toLowerCase(), duration: r.duration ? r.duration / 1000 : 0, source: r.source || r.provider || '', landing: r.foreign_landing_url || '' };
+      return { id: 'ov_' + r.id, title: r.title || 'Sin título', creator: r.creator || '', license: lic, licenseName: OV_LIC[lic] || 'CC ' + lic.toUpperCase(), licenseUrl: r.license_url || '', commercial: !/nc/.test(lic), attribution: r.attribution || '', url: best.url || r.url, filetype: String(best.filetype || '').toLowerCase(), duration: r.duration ? r.duration / 1000 : 0, source: r.source || r.provider || 'openverse', landing: r.foreign_landing_url || '' };
     }),
   };
+}
+async function wcSearch(q, { page }) {
+  const u = new URL('https://commons.wikimedia.org/w/api.php');
+  Object.entries({ action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: `${q} filetype:audio`, gsrnamespace: '6', gsrlimit: '20', gsroffset: String(((page || 1) - 1) * 20), prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiextmetadatafilter: 'LicenseShortName|LicenseUrl|Artist|ObjectName' }).forEach(([k, v]) => u.searchParams.set(k, v));
+  const res = await fetch(u);
+  if (!res.ok) throw new Error('Wikimedia respondió ' + res.status);
+  const j = await res.json();
+  const results = Object.values(j.query?.pages || {}).sort((x, y) => (x.index || 0) - (y.index || 0)).map((p) => {
+    const ii = p.imageinfo?.[0] || {}, md = ii.extmetadata || {}, lic = stripHtml(md.LicenseShortName?.value) || 'Licencia libre';
+    const title = stripHtml(md.ObjectName?.value) || String(p.title || '').replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, ''), creator = stripHtml(md.Artist?.value).slice(0, 80);
+    return { id: 'wc_' + p.pageid, title, creator, license: lic.toLowerCase(), licenseName: lic, licenseUrl: stripHtml(md.LicenseUrl?.value), commercial: !/nc/i.test(lic), attribution: `«${title}»${creator ? ' de ' + creator : ''} (${lic}), Wikimedia Commons`, url: ii.url, filetype: String(ii.url || '').split('.').pop().toLowerCase(), duration: 0, source: 'Wikimedia Commons', landing: ii.descriptionurl || '' };
+  }).filter((r) => r.url && ['mp3', 'ogg', 'oga', 'wav', 'flac', 'opus', 'webm', 'm4a'].includes(r.filetype));
+  return { results, total: j.query?.searchinfo?.totalhits || results.length, pages: j.continue ? (page || 1) + 1 : (page || 1) };
+}
+async function searchSounds(query, opts) {
+  if (window.egd?.searchSounds) return window.egd.searchSounds(query, opts);
+  const { kind = 'all', page = 1, commercial = true } = opts || {};
+  const notes = [];
+  const tries = [{ useCategory: kind !== 'all', commercial },
+    ...(kind !== 'all' ? [{ useCategory: false, commercial, note: 'Sin filtrar por tipo (muchos sonidos no indican si son efecto o música).' }] : []),
+    ...(commercial ? [{ useCategory: false, commercial: false, note: 'No había resultados para uso comercial: se muestran también los de uso no comercial (marcados).' }] : [])];
+  let ov = { results: [], total: 0, pages: 1 }, ovErr = null;
+  for (const t of tries) { try { ov = await ovSearch(query, { kind, page, ...t }); if (ov.results.length) { if (t.note) notes.push(t.note); break; } } catch (e) { ovErr = e; break; } }
+  let wc = { results: [], total: 0, pages: 1 }, wcErr = null;
+  try { wc = await wcSearch(query, { page }); } catch (e) { wcErr = e; }
+  if (!ov.results.length && !wc.results.length && (ovErr || wcErr)) throw ovErr || wcErr;
+  if (ovErr) notes.push('Openverse no respondió; solo resultados de Wikimedia Commons.');
+  const results = [];
+  for (let i = 0; i < Math.max(ov.results.length, wc.results.length); i++) { if (ov.results[i]) results.push(ov.results[i]); if (wc.results[i]) results.push(wc.results[i]); }
+  return { results, total: ov.total + wc.total, pages: Math.max(ov.pages, wc.pages), notes };
 }
 async function downloadSound(url) {
   if (window.egd?.downloadSound) { const r = await window.egd.downloadSound(url); return { buf: r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength), ext: r.ext }; }
@@ -213,9 +244,9 @@ export class AudioEditor {
     S.busy = true; S.error = ''; this.view = 'search'; this.renderCenter();
     try {
       const r = await searchSounds(S.q.trim(), { kind: S.kind, page: S.page, commercial: S.commercial });
-      S.results = r.results; S.total = r.total; S.pages = r.pages || 1;
+      S.results = r.results; S.total = r.total; S.pages = r.pages || 1; S.notes = r.notes || [];
     } catch (e) {
-      S.results = []; S.error = /failed to fetch|network/i.test(e.message) ? 'No hay conexión con el buscador. Revisa tu conexión a internet.' : String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      S.results = []; S.notes = []; S.error = /failed to fetch|network/i.test(e.message) ? 'No hay conexión con el buscador. Revisa tu conexión a internet.' : String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
     }
     S.busy = false;
     this.renderCenter();
@@ -257,6 +288,7 @@ export class AudioEditor {
     else if (!S.results.length) wrap.append(el('p', { class: 'hint' }, S.q ? `No hay resultados para «${S.q}». Prueba con otras palabras (en inglés suele encontrar más: «rain», «door», «sword»…).` : 'Escribe a la izquierda qué sonido o música buscas.'));
     else {
       wrap.append(el('h3', {}, `${S.total.toLocaleString('es')} resultados para «${S.q}» · página ${S.page} de ${S.pages}`));
+      for (const n of S.notes || []) wrap.append(el('p', { class: 'hint', style: { margin: '0 0 6px' } }, 'ℹ️ ' + n));
       const grid = el('div', { class: 'audio-grid' });
       for (const r of S.results) {
         const key = 'ov:' + r.id, added = (this.project.sounds || []).some((x) => x.remoteId === r.id);
@@ -276,7 +308,7 @@ export class AudioEditor {
       wrap.append(el('div', { class: 'btn-row', style: { marginTop: '10px' } },
         S.page > 1 ? button('← Anteriores', () => { S.page--; this.runSearch(); }, 'small') : null,
         S.page < S.pages ? button('Más resultados →', () => { S.page++; this.runSearch(); }, 'small') : null));
-      wrap.append(el('p', { class: 'hint' }, 'Resultados de Openverse (Freesound, Jamendo, Wikimedia…). Si la licencia es CC BY, cita al autor en los créditos de tu juego: queda guardado en cada sonido.'));
+      wrap.append(el('p', { class: 'hint' }, 'Resultados de Openverse (Freesound, Jamendo…) y Wikimedia Commons. Si la licencia es CC BY, cita al autor en los créditos de tu juego: queda guardado en cada sonido.'));
     }
     C.append(wrap);
   }
