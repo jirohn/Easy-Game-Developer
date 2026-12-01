@@ -6,6 +6,9 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🔑 **ElevenLabs con claves restringidas**: si la clave no tiene permiso para leer las voces de la cuenta («No se pudieron leer las voces… 401»), ahora salen las 21 voces prediseñadas de ElevenLabs (hablan español) y un aviso de qué permiso activar para ver también las tuyas. Los errores explican el motivo real (permiso que falta, clave mal copiada…) y al pegar la clave se quitan los espacios.
+
+### Anteriores (v0.1.60)
 - ⏱ **La voz cabe siempre en el subtítulo**: ya no alarga el clip; la voz se ajusta a lo que dura el texto en pantalla. Se quita el silencio sobrante, se vuelve a generar más deprisa (Gemini: «deprisa y sin pausas»; ElevenLabs y la básica: más velocidad) y, si aún no cabe, se acelera sin cambiar el tono. Cada subtítulo muestra «⏱ la voz durará como máximo X s» y avisa si ha tenido que acelerarse mucho. Si cambias lo que dura el subtítulo, el botón avisa de que hay que rehacer la voz.
 
 ### Anteriores (v0.1.59)

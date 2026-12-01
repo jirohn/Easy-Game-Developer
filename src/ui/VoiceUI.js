@@ -162,6 +162,7 @@ export function voiceSettings(app, speaker, { onChange } = {}) {
     if (!opts.length) { voiceRow.replaceChildren(hint(`Pon tu clave de ${CLOUD_ENGINES[v.engine]?.short || ''} en «🔑 Claves de voz» para ver sus voces.`)); return; }
     if (!opts.some(([k]) => k === v.voice)) { v.voice = opts[0][0]; setVoiceOf(app.project, speaker, v); }
     voiceRow.replaceChildren(...[row(`Voz de ${who}`, searchSelect(opts, v.voice, (x) => { v.voice = x; save(true); })),
+      opts.note ? hint('Salen las voces prediseñadas de ElevenLabs (funcionan bien en español). Para ver también las de tu cuenta: ' + opts.note) : null,
       v.engine === 'eleven' ? button('↻ Actualizar la lista', () => fillVoices(true), 'small', 'Vuelve a leer las voces de tu cuenta de ElevenLabs (incluidas las clonadas o de la biblioteca)') : null].filter(Boolean));
   };
   const test = button('▶ Probar', async () => {

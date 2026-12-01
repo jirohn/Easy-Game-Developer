@@ -14,6 +14,7 @@ export const ENGINES = {
   piper: '🖥 Básica en tu PC (Piper, sin internet)',
 };
 
+const listCache = {};
 // ---------- claves y motor preferido (solo en este ordenador) ----------
 const KEY = 'egd-voice';
 function prefs() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } }
@@ -24,7 +25,8 @@ export function voiceKey(engine) {
   return '';
 }
 export function setVoiceKey(engine, key) {
-  key = String(key || '').trim();
+  key = String(key || '').replace(/\s+/g, '');   // sin espacios ni saltos de línea al pegar
+  if (key !== voiceKey(engine)) delete listCache[engine];
   if (engine === 'gemini') { const s = loadAISettings(); s.keys = { ...(s.keys || {}), gemini: key }; saveAISettings(s); }
   else if (engine === 'eleven') { const p = prefs(); p.elevenlabs = key; savePrefs(p); }
 }
@@ -191,7 +193,6 @@ export async function speak(text, v, { emotion = '', onProgress, maxDur = 0 } = 
 }
 
 // Voces disponibles de un motor → [[id, texto]]
-const listCache = {};
 export async function voiceChoices(engine, { force = false } = {}) {
   if (engine === 'piper' || !engine) return Object.entries(TTS_VOICES).map(([k, x]) => [k, x.name]);
   if (engine === 'gemini') return GEMINI_VOICES.map(([id, g, d]) => [id, `${id} · ${g}, ${d}`]);
@@ -201,5 +202,7 @@ export async function voiceChoices(engine, { force = false } = {}) {
   const req = { engine, key };
   const r = typeof window !== 'undefined' && window.egd?.voiceList ? await window.egd.voiceList(req) : { voices: await cloudVoices(fetch, req) };
   if (r?.error) throw new Error(r.error);
-  return (listCache[engine] = (r.voices || []).map((x) => [x.id, `${x.name}${x.gender ? ' · ' + x.gender : ''}${x.accent ? ', ' + x.accent : ''}${x.desc ? ' (' + x.desc + ')' : ''}`]));
+  const list = (r.voices || []).map((x) => [x.id, `${x.name}${x.gender ? ' · ' + x.gender : ''}${x.accent ? ', ' + x.accent : ''}${x.desc ? ' (' + x.desc + ')' : ''}`]);
+  list.note = r.voices?.[0]?.note || '';   // sin permiso para ver las voces de la cuenta: aviso
+  return (listCache[engine] = list);
 }

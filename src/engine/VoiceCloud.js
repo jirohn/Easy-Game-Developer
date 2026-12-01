@@ -19,6 +19,17 @@ export const GEMINI_VOICES = [
   ['Achird', 'hombre', 'cercano'], ['Zubenelgenubi', 'hombre', 'casual'], ['Sadachbia', 'hombre', 'vivo'], ['Sadaltager', 'hombre', 'culto'],
 ];
 
+// Voces prediseñadas de ElevenLabs (de todas las cuentas; multilingües: hablan español)
+export const ELEVEN_PREMADE = [
+  ['EXAVITQu4vr4xnSDxMaL', 'Sarah', 'mujer', 'suave'], ['FGY2WhTYpPnrIDTdsKH5', 'Laura', 'mujer', 'animada'], ['XB0fDUnXU5powFXDhCwa', 'Charlotte', 'mujer', 'seductora'],
+  ['Xb7hH8MSUJpSbSDYk0k2', 'Alice', 'mujer', 'segura'], ['XrExE9yKIg1WjnnlVkGX', 'Matilda', 'mujer', 'cálida'], ['cgSgspJ2msm6clMCkdW9', 'Jessica', 'mujer', 'expresiva'],
+  ['pFZP5JQG7iQjIQuC4Bku', 'Lily', 'mujer', 'cálida'], ['9BWtsMINqrJLrRacOk9x', 'Aria', 'mujer', 'ronca'], ['21m00Tcm4TlvDq8ikWAM', 'Rachel', 'mujer', 'tranquila'],
+  ['pNInz6obpgDQGcFmaJgB', 'Adam', 'hombre', 'grave'], ['ErXwobaYiN019PkySvjV', 'Antoni', 'hombre', 'cercano'], ['nPczCjzI2devNBz1zQrb', 'Brian', 'hombre', 'profundo'],
+  ['onwK4e9ZLuTAKqWW03F9', 'Daniel', 'hombre', 'autoritario'], ['JBFqnCBsd6RMkjVDRZzb', 'George', 'hombre', 'cálido, mayor'], ['IKne3meq5aSn9XLyUdCD', 'Charlie', 'hombre', 'natural'],
+  ['N2lVS1w4EtoT3dr4eOWO', 'Callum', 'hombre', 'intenso'], ['TX3LPaxmHKxFdv7VOQHJ', 'Liam', 'hombre', 'joven'], ['bIHbv24MWmeRgasZH58o', 'Will', 'hombre', 'amable'],
+  ['cjVigY5qzO86Huf0OWal', 'Eric', 'hombre', 'tranquilo'], ['iP95p4xoKVk53GoZ742B', 'Chris', 'hombre', 'casual'], ['pqHfZKP75CvOlQylNhV4', 'Bill', 'hombre', 'mayor'],
+];
+
 // Emociones de cada frase: texto para Gemini (estilo) y etiqueta de audio para ElevenLabs v3/v4
 export const EMOTIONS = {
   '': { name: '😐 Normal', g: '', e: '' },
@@ -63,13 +74,22 @@ function pcmToWav(pcm, rate = 24000) {
   return v.buffer;
 }
 
-async function errText(r) {
-  let t = '';
-  try { t = await r.text(); const j = JSON.parse(t); t = j.error?.message || j.detail?.message || j.detail?.status || j.message || t; } catch { /* texto plano */ }
-  const s = r.status;
-  if (s === 401 || s === 403) return 'la clave no es válida o no tiene permiso (' + s + ')';
+async function errText(r, who = '') {
+  let t = '', status = '';
+  try {
+    t = await r.text();
+    const j = JSON.parse(t);
+    status = j.detail?.status || j.error?.status || '';
+    t = j.error?.message || j.detail?.message || (typeof j.detail === 'string' ? j.detail : '') || j.message || t;
+  } catch { /* texto plano */ }
+  const s = r.status, msg = String(t || '').slice(0, 220);
+  if (who === 'eleven' && (/permission/i.test(status + msg))) {
+    const perm = /voices_read/i.test(msg) ? 'Voces (leer)' : /models_read/i.test(msg) ? 'Modelos (leer)' : /text_to_speech/i.test(msg) ? 'Texto a voz' : '';
+    return `a tu clave le falta un permiso${perm ? ` («${perm}»)` : ''}. En elevenlabs.io → Settings → API Keys, edita la clave y activa «Text to Speech» y «Voices: Read» (o crea una sin restricciones). (${s})`;
+  }
+  if (s === 401 || s === 403) return `la clave no es válida o no tiene permiso (${s})${msg ? ': ' + msg : ''}. Revisa que la has copiado entera, sin espacios.`;
   if (s === 429) return 'has llegado al límite de uso por ahora; espera un poco o revisa tu plan (429)';
-  return `error ${s}${t ? ': ' + String(t).slice(0, 200) : ''}`;
+  return `error ${s}${msg ? ': ' + msg : ''}`;
 }
 
 // Estilo para Gemini: forma de hablar del personaje + emoción de la frase + velocidad
@@ -141,13 +161,20 @@ async function bestElevenModel(fetchFn, key) {
       const ids = (await r.json()).filter((m) => m.can_do_text_to_speech !== false).map((m) => m.model_id);
       elevenModel = ['eleven_v4', 'eleven_v3', 'eleven_multilingual_v2'].find((x) => ids.includes(x)) || ids.find((x) => /multilingual/.test(x)) || ids[0];
     }
-  } catch { /* sin lista: el de siempre */ }
-  return (elevenModel ||= 'eleven_multilingual_v2');
+  } catch { /* sin lista */ }
+  return elevenModel || 'eleven_v3';   // sin permiso para ver la lista: el de las emociones
 }
-async function elevenTTS(fetchFn, { key, text, voice, emotion = '', speed = 1, stability }) {
+async function elevenTTS(fetchFn, req) {
+  try { return await elevenOnce(fetchFn, req, await bestElevenModel(fetchFn, req.key)); }
+  catch (e) {
+    // ese modelo no está en el plan: el multilingüe de siempre
+    if (!elevenModel && /model/i.test(e.message) && !/permiso/.test(e.message)) { elevenModel = 'eleven_multilingual_v2'; return elevenOnce(fetchFn, req, elevenModel); }
+    throw e;
+  }
+}
+async function elevenOnce(fetchFn, { key, text, voice, emotion = '', speed = 1, stability }, model) {
   if (!key) throw new Error('Falta la clave de ElevenLabs (🎙 Voces)');
   if (!voice) throw new Error('Elige una voz de ElevenLabs');
-  const model = await bestElevenModel(fetchFn, key);
   const tagged = /v3|v4/.test(model);
   const E = EMOTIONS[emotion];
   const tag = tagged ? (E ? E.e : emotion ? `[${emotion}]` : '') : '';
@@ -159,7 +186,7 @@ async function elevenTTS(fetchFn, { key, text, voice, emotion = '', speed = 1, s
       voice_settings: { stability: stability ?? (tagged ? 0.5 : 0.45), similarity_boost: 0.75, style: tagged ? undefined : 0.4, use_speaker_boost: true, speed: Math.min(1.2, Math.max(0.7, speed || 1)) },
     }),
   });
-  if (!r.ok) throw new Error('ElevenLabs: ' + await errText(r));
+  if (!r.ok) throw new Error('ElevenLabs: ' + await errText(r, 'eleven'));
   return { buf: await r.arrayBuffer(), ext: 'mp3', model };
 }
 
@@ -176,7 +203,12 @@ export async function cloudVoices(fetchFn, { engine, key }) {
   if (engine !== 'eleven') return GEMINI_VOICES.map(([id, g, d]) => ({ id, name: id, gender: g, desc: d }));
   if (!key) throw new Error('Falta la clave de ElevenLabs');
   const r = await fetchFn('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': key } });
-  if (!r.ok) throw new Error('ElevenLabs: ' + await errText(r));
+  if (!r.ok) {
+    const why = await errText(r, 'eleven');
+    // sin permiso para leer las voces de la cuenta: las prediseñadas (hablan español) siguen funcionando
+    if (r.status === 401 || r.status === 403) return ELEVEN_PREMADE.map(([id, name, g, d]) => ({ id, name, gender: g, desc: d, note: why }));
+    throw new Error('ElevenLabs: ' + why);
+  }
   const j = await r.json();
   return (j.voices || []).map((v) => ({
     id: v.voice_id, name: v.name,
