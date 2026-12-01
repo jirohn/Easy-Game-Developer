@@ -6,6 +6,9 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🧱 **Sin huecos junto a barandillas y muros de media altura**: en una esquina solo recorta la pieza que tapa toda la altura de la otra. Una barandilla ya no corta un muro alto (dejaba una franja abierta por encima); ahora es la barandilla la que termina contra la cara del muro.
+
+### Anteriores (v0.1.40)
 - 🌍 **El editor de Mundo muestra las construcciones igual que Escena**: aplica los mismos recortes entre piezas (las paredes cortan el suelo donde se tocan, el último muro manda en las esquinas y el techo tapa la punta del muro de abajo). Antes en Mundo se veían los suelos y muros solapados.
   - Los recortes solo se hacen donde una pared toca de verdad la pieza; si no hay nada, no se recorta.
 

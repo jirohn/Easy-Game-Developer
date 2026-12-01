@@ -399,7 +399,18 @@ function fitWallCorners(walls) {
       const perp = Math.abs(dir(N).dot(dir(O))) < 0.3;
       const oc = (ob.min[L] + ob.max[L]) / 2, nc = (nb.min[L] + nb.max[L]) / 2;
       const atMax = nc > oc && nb.max[L] >= ob.max[L] - E, atMin = nc < oc && nb.min[L] <= ob.min[L] + E;
-      if (atMax || atMin) {
+      // solo recorta quien tapa toda la altura del otro (una barandilla no puede cortar un muro alto: dejaría un hueco encima)
+      const H = 0.05;
+      const newCovers = N.world.min.y <= O.world.min.y + H && N.world.max.y >= O.world.max.y - H;
+      const oldCovers = O.world.min.y <= N.world.min.y + H && O.world.max.y >= N.world.max.y - H;
+      // el nuevo termina contra la cara del viejo (forma de T, o esquina donde el nuevo es más bajo)
+      const endNewAtOld = () => {
+        const obN = boxIn(O, N), NL = N.L, nbN = N.lb;
+        const c0 = (nbN.min[NL] + nbN.max[NL]) / 2, c1 = (obN.min[NL] + obN.max[NL]) / 2;
+        if (c1 > c0 && obN.min[NL] < nbN.max[NL]) ends[j].max = Math.min(ends[j].max, obN.min[NL]);
+        else if (c1 < c0 && obN.max[NL] > nbN.min[NL]) ends[j].min = Math.max(ends[j].min, obN.max[NL]);
+      };
+      if ((atMax || atMin) && newCovers) {
         // el viejo se recorta hasta la cara del nuevo
         if (atMax) ends[i].max = Math.min(ends[i].max, nb.min[L]);
         else ends[i].min = Math.max(ends[i].min, nb.max[L]);
@@ -410,12 +421,8 @@ function fitWallCorners(walls) {
           if (c1 > c0 && obN.max[NL] > nbN.max[NL] - E && obN.min[NL] < nbN.max[NL] + E) ends[j].max = Math.max(ends[j].max, obN.max[NL]);
           else if (c1 < c0 && obN.min[NL] < nbN.min[NL] + E && obN.max[NL] > nbN.min[NL] - E) ends[j].min = Math.min(ends[j].min, obN.min[NL]);
         }
-      } else if (perp) {
-        // forma de T: el nuevo termina contra la cara del viejo
-        const obN = boxIn(O, N), NL = N.L, nbN = N.lb;
-        const c0 = (nbN.min[NL] + nbN.max[NL]) / 2, c1 = (obN.min[NL] + obN.max[NL]) / 2;
-        if (c1 > c0 && obN.min[NL] < nbN.max[NL]) ends[j].max = Math.min(ends[j].max, obN.min[NL]);
-        else if (c1 < c0 && obN.max[NL] > nbN.min[NL]) ends[j].min = Math.max(ends[j].min, obN.max[NL]);
+      } else if (oldCovers && (perp || atMax || atMin)) {
+        endNewAtOld();
       }
     }
   }
