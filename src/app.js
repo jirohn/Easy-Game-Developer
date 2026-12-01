@@ -30,8 +30,10 @@ import { openGitHubDialog } from './ui/GitHubDialog.js';
 import { projectWindow, askUnsaved } from './ui/ProjectWindow.js';
 import { UpdateUI } from './ui/UpdateUI.js';
 import { openHelp, maybeStartOnboarding, startOnboarding } from './ui/HelpCenter.js';
-import { uiMode, setUiMode } from './ui/ui.js';
+import { uiMode, setUiMode, el } from './ui/ui.js';
 import { openCommandPalette, toggleStats, statsWanted, openProblems, checkProject, openShortcuts } from './ui/DevTools.js';
+import { Areas } from './ui/Areas.js';
+import { mountGalleryArea } from './ui/GalleryArea.js';
 
 // En los paneles, una sección opcional que no existe (null/undefined/false) no debe escribirse como texto «null».
 for (const proto of [Element.prototype, DocumentFragment.prototype]) {
@@ -74,8 +76,25 @@ const TAB_STEPS = {
 class App {
   constructor() {
     loadGraphics();
-    this.left = $('#left-panel');
-    this.right = $('#right-panel');
+    // paneles flexibles (estilo Blender): cada panel elige qué muestra; los editores pintan sus herramientas
+    // en this.left y su inspector en this.right, estén en el panel que estén
+    this.left = document.createElement('div'); this.left.id = 'left-content'; this.left.className = 'area-content';
+    this.right = document.createElement('div'); this.right.id = 'right-content'; this.right.className = 'area-content';
+    // el panel inferior (antes solo la consola) ocupa su sitio, no tapa la vista
+    { const c = $('#console'), sb = $('#statusbar'); if (c && sb) sb.before(c); }
+    this.consoleBody = $('#console-body');   // puede no estar en la página (otro contenido en ese panel)
+    this.areas = new Areas(this, { left: $('#left-panel'), right: $('#right-panel'), bottom: $('#console'), nodes: { tools: this.left, inspector: this.right, console: this.consoleBody } });
+    mountGalleryArea(this);
+    // 🌳 Jerarquía: la lista de objetos de la escena (la pinta el editor de escena)
+    const hierEmpty = (n) => n.replaceChildren(el('div', { class: 'area-empty' }, '🌳 La jerarquía muestra los objetos de la escena: abre el editor 🧊 Escena.'));
+    this.areas.register('hierarchy', (n) => { if (this.currentName === 'scene' && this.current?.active) this.current.renderLeft(); else hierEmpty(n); });
+    this.areas.register('timeline', (n) => { const st = this.editors?.story; if (this.currentName === 'story' && st?.active) st.onAreasChanged(); else if (st) n.replaceChildren(st._idleNode()); });
+    this.areas.onChange(() => {
+      if (this.currentName === 'scene' && this.current?.active) this.current.renderLeft();
+      else if (!this.areas.shown('hierarchy')) hierEmpty(this.areas.node('hierarchy'));
+      this.current?.onAreasChanged?.();
+      requestAnimationFrame(() => this.engine?.resize?.());
+    });
     this.overlay = $('#viewport-overlay');
     this.center = $('#center-panel');
     this.rev = 0;
@@ -111,6 +130,7 @@ class App {
       vehicles: new VehicleEditor(this),
       story: new StoryEditor(this),
     };
+    this.areas.node('timeline').replaceChildren(this.editors.story._idleNode());
     this.current = null;
     this._tabToken = 0;
     this._tabReady = Promise.resolve();
@@ -177,6 +197,7 @@ class App {
     const token = ++this._tabToken;
     this.current?.deactivate();
     clearPanel(this.left); clearPanel(this.right); clearPanel(this.overlay);
+    if (name !== 'scene') this.areas?.node('hierarchy')?.replaceChildren(el('div', { class: 'area-empty' }, '🌳 La jerarquía muestra los objetos de la escena: abre el editor 🧊 Escena.'));
     this.closeDrawers();
     this.current = ed;
     this.currentName = name;
@@ -221,6 +242,7 @@ class App {
     if (this.current && 'lastRev' in this.current) this.current.lastRev = this.rev;
     this.setDirty(true);
     this.status(label);
+    this.galleryArea?.changed();
     clearTimeout(this._autosave);
     this._autosave = setTimeout(() => this.autosave(), 800);
     // lo creado pasa a la galería (compartida entre proyectos) un rato después de dejar de editar
@@ -336,6 +358,7 @@ class App {
       const data = typeof p === 'string' ? JSON.parse(p) : p;
       await L.step('Adaptando datos y ajustes…', 0.35);
       this.project = migrateProject(data);
+      this.galleryArea?.refresh();
       this.invalidateModels?.();
       this.prepareParts();
       this.snapshot = JSON.stringify(this.project);
@@ -794,8 +817,11 @@ class App {
       this.layout.right = Math.max(220, Math.min(max, r.right - e.clientX));
     });
     start($('#console-resizer'), true, (e) => {
-      const max = Math.max(120, window.innerHeight - 160);
-      this.layout.console = Math.max(90, Math.min(max, window.innerHeight - 28 - e.clientY));
+      // el panel inferior empuja (no tapa) a la vista y a los paneles laterales: siempre les deja sitio
+      const bottom = $('#statusbar')?.getBoundingClientRect().top || window.innerHeight - 28;
+      const top = $('#main')?.getBoundingClientRect().top || 50;
+      const max = Math.max(120, bottom - top - 140);
+      this.layout.console = Math.max(90, Math.min(max, bottom - e.clientY));
     });
   }
 
@@ -899,12 +925,12 @@ class App {
     $('#btn-export').onclick = () => this.exportGame();
     $('#btn-play').onclick = () => (this.playing ? this.stopPlay() : this.play());
     $('#project-name').addEventListener('change', (e) => { this.project.name = e.target.value || 'Mi juego'; this.commit('Nombre del juego'); this.updateTitle(); });
-    $('#btn-console').onclick = () => $('#console').classList.toggle('hidden');
-    $('#console-close').onclick = () => $('#console').classList.add('hidden');
-    $('#console-clear').onclick = () => { $('#console-body').innerHTML = ''; this.consoleCount = 0; $('#console-count').textContent = '0'; };
+    $('#btn-console').onclick = () => { if (this.areas.where('console') !== 'bottom' || !this.areas.bottomOpen()) { if (this.areas.where('console') === 'bottom') this.areas.openBottom(true); else this.areas.set('bottom', 'console'); } else this.areas.openBottom(false); };
+    $('#console-close').onclick = () => this.areas.openBottom(false);
+    $('#console-clear').onclick = () => { this.consoleBody.innerHTML = ''; this.consoleCount = 0; $('#console-count').textContent = '0'; };
     // Copiar la consola (todo, o solo avisos y errores) para pegarla donde haga falta
     const copyConsole = async (onlyProblems, btn) => {
-      const lines = [...$('#console-body').children]
+      const lines = [...this.consoleBody.children]
         .filter((d) => !onlyProblems || d.classList.contains('error') || d.classList.contains('warn'))
         .map((d) => (d.classList.contains('error') ? '[ERROR] ' : d.classList.contains('warn') ? '[AVISO] ' : '') + d.textContent);
       const text = lines.join('\n');
@@ -926,9 +952,9 @@ class App {
     $('#console-copy').onclick = (e) => copyConsole(false, e.currentTarget);
     $('#console-copy-errors').onclick = (e) => copyConsole(true, e.currentTarget);
     // y que el texto también se pueda seleccionar a mano (Ctrl+C)
-    $('#console-body').style.userSelect = 'text';
-    $('#console-body').style.webkitUserSelect = 'text';
-    $('#console-body').style.cursor = 'text';
+    this.consoleBody.style.userSelect = 'text';
+    this.consoleBody.style.webkitUserSelect = 'text';
+    this.consoleBody.style.cursor = 'text';
 
     window.addEventListener('keydown', (e) => {
       const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
@@ -966,7 +992,7 @@ class App {
     const line = document.createElement('div');
     line.className = level;
     line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
-    const body = $('#console-body');
+    const body = this.consoleBody;
     body.appendChild(line);
     body.scrollTop = body.scrollHeight;
     $('#console-count').textContent = ++this.consoleCount;

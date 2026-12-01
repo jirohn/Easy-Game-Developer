@@ -14,17 +14,23 @@
     /* versión real sobre la ilustración (tapa el «1.0 Alpha» que trae pintado el dibujo) */
     .art-ver { position:absolute; left:10.6%; top:69.2%; width:27.6%; height:23.5%; display:flex; align-items:center; justify-content:center; border-radius:14px; background:rgba(8,11,18,.9); box-shadow:0 0 22px 12px rgba(8,11,18,.85); line-height:1; font-family:'Segoe UI',system-ui,sans-serif; font-weight:800; font-size:clamp(14px,3.3vw,46px); letter-spacing:.04em; background-clip:padding-box; z-index:1; pointer-events:none; }
     .art-ver span { background:linear-gradient(180deg,#fff2d6 0%,#f0cf98 55%,#c9965a 100%); -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 2px 0 rgba(0,0,0,.65)); }
-    .nir-wrap { position:absolute; right:14px; bottom:12px; height:68px; width:auto; z-index:2; opacity:0; transform: scale(.85) rotate(-720deg); transform-origin:center center; filter: drop-shadow(0 2px 8px rgba(0,0,0,.55)); pointer-events:auto; cursor:default; }
-    .nir-wrap.enter { animation: nir-enter 1600ms linear 0ms forwards; }
+    .nir-wrap { position:absolute; right:14px; bottom:12px; height:68px; width:auto; z-index:2; opacity:0; transform: translateY(10px) scale(.7) rotate(-360deg); transform-origin:center center; filter: drop-shadow(0 2px 8px rgba(0,0,0,.55)); pointer-events:auto; cursor:default; }
+    .nir-wrap.enter { will-change: transform, opacity; animation: nir-spin 1600ms cubic-bezier(.22,1,.36,1) 0ms forwards, nir-fade 700ms ease-out 0ms forwards; }
     .nir-wrap .nir-logo { height:68px; width:auto; max-width:none; display:block; aspect-ratio:auto; object-fit:contain; }
-    /* sigue al sonido: sube en dos escalones (0–0,75 s y 0,85–1,2 s), destello al asentarse (1,2 s) y quieto */
-    @keyframes nir-enter {
-      0%     { opacity:0; transform: translateY(10px) scale(.7)  rotate(-200deg); filter: drop-shadow(0 0 0 rgba(232,180,94,0)) brightness(.75); animation-timing-function: cubic-bezier(.3,.6,.4,1); }
-      46.9%  { opacity:.85; transform: translateY(4px) scale(.88) rotate(-40deg); filter: drop-shadow(0 0 8px rgba(232,180,94,.25)) brightness(.95); animation-timing-function: linear; }
-      53.1%  { opacity:.9;  transform: translateY(3px) scale(.89) rotate(-34deg); filter: drop-shadow(0 0 9px rgba(232,180,94,.28)) brightness(.97); animation-timing-function: cubic-bezier(.35,.7,.4,1); }
-      75%    { opacity:1;   transform: translateY(0)   scale(1.05) rotate(3deg);  filter: drop-shadow(0 0 18px rgba(255,214,140,.7)) brightness(1.12); animation-timing-function: ease-out; }
-      87%    { opacity:1;   transform: translateY(0)   scale(.99) rotate(-1deg);  filter: drop-shadow(0 0 10px rgba(232,180,94,.3)) brightness(1.03); }
-      100%   { opacity:1;   transform: translateY(0)   scale(1)   rotate(0deg);   filter: drop-shadow(0 2px 8px rgba(0,0,0,.55)) brightness(1); }
+    /* destello suave detrás del logo: llega al máximo con el tono alto del sonido (1,2 s) */
+    .nir-wrap::after { content:''; position:absolute; inset:-35%; border-radius:50%; background:radial-gradient(closest-side, rgba(255,214,140,.55), rgba(232,180,94,.18) 55%, rgba(232,180,94,0) 100%); opacity:0; pointer-events:none; z-index:-1; will-change: opacity; }
+    .nir-wrap.enter::after { animation: nir-glow 1600ms linear 0ms forwards; }
+    /* un único giro continuo (una sola curva, sin tramos) que frena poco a poco hasta su sitio */
+    @keyframes nir-spin {
+      from { transform: translateY(10px) scale(.7) rotate(-360deg); }
+      to   { transform: translateY(0) scale(1) rotate(0deg); }
+    }
+    @keyframes nir-fade { from { opacity:0; } to { opacity:1; } }
+    @keyframes nir-glow {
+      0%   { opacity:0; }
+      55%  { opacity:.25; }
+      75%  { opacity:1; }
+      100% { opacity:0; }
     }
     .panel { flex:1 1 auto; min-height:0; background:linear-gradient(180deg, rgba(23,26,33,.98), rgba(23,26,33,1)); border-top:1px solid var(--line); padding:14px 16px; display:flex; flex-direction:column; gap:12px; opacity:0; transform:translateY(-10px); transition:opacity .35s ease, transform .35s cubic-bezier(.2,.9,.2,1); -webkit-app-region: no-drag; }
     .panel.open { opacity:1; transform:translateY(0); }

@@ -5,6 +5,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { Terrain } from '../engine/TerrainSystem.js';
 import { setupEnvironment } from '../engine/Environment.js';
 import { BUILTIN_SOUNDS } from '../engine/AudioSystem.js';
+import { TEXTURE_PRESETS } from '../engine/PrefabSystem.js';
 import { makeEntry, saveEntry, vehicleData, prefabData } from '../engine/Gallery.js';
 import { askName, openGalleryDialog } from '../ui/GalleryDialog.js';
 import { AssetStore } from '../engine/AssetStore.js';
@@ -1991,7 +1992,9 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
     );
     this.outliner = el('div', { class: 'list' });
     const search = text(this.filter, (v) => { this.filter = v; this.renderOutliner(); }, { placeholder: 'Buscar...', live: true });
-    L.append(section(`Objetos de la escena (${this.project.entities.length})`, help("**Qué hace esta sección**\nLa Jerarquía muestra todos los objetos presentes en la escena actual en forma de lista.\n\n**Qué puedes hacer**\n- **Seleccionar** un objeto para editarlo en el Inspector.\n- **Buscar/filtrar** objetos cuando la escena tiene muchos elementos.\n- **Organizar** y localizar rápidamente entidades por nombre o tipo.\n- **Cambiar selección múltiple** para editar varios objetos a la vez.\n\n**Consejo**\nSi no encuentras un objeto en el viewport, búscalo en la jerarquía: es la forma más rápida de seleccionarlo y centrarte en sus propiedades.", "assets/hints/scene-hierarchy.gif"), search, el('div', { style: { height: '6px' } }), this.outliner));
+    // si hay un panel mostrando 🌳 Jerarquía, la lista va allí; si no, al final de las herramientas
+    const hier = this.app.areas?.shown('hierarchy') ? this.app.areas.node('hierarchy') : null;
+    (hier ? { append: (x) => hier.replaceChildren(x) } : L).append(section(`Objetos de la escena (${this.project.entities.length})`, help("**Qué hace esta sección**\nLa Jerarquía muestra todos los objetos presentes en la escena actual en forma de lista.\n\n**Qué puedes hacer**\n- **Seleccionar** un objeto para editarlo en el Inspector.\n- **Buscar/filtrar** objetos cuando la escena tiene muchos elementos.\n- **Organizar** y localizar rápidamente entidades por nombre o tipo.\n- **Cambiar selección múltiple** para editar varios objetos a la vez.\n\n**Consejo**\nSi no encuentras un objeto en el viewport, búscalo en la jerarquía: es la forma más rápida de seleccionarlo y centrarte en sus propiedades.", "assets/hints/scene-hierarchy.gif"), search, el('div', { style: { height: '6px' } }), this.outliner));
     this.renderOutliner();
   }
 
@@ -2177,7 +2180,22 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
     const general = section(`${ENTITY_TYPES[ent.type]?.icon} ${ENTITY_TYPES[ent.type]?.name}`, help("**General del objeto**\nPropiedades básicas del objeto seleccionado.\n\n**Qué puedes editar aqu?**\n- Nombre y propiedades identificativas.\n- Opciones generales comunes a la entidad según su tipo.\n\n**Consejo**\nPon nombres claros a los objetos importantes (spawn, triggers, vehículos, NPCs) para encontrarlos rápido en la jerarquía.", "assets/hints/scene-inspector-general.gif"),
       row('Nombre', text(ent.name, (v) => { ent.name = v; commit('Renombrar', false); })));
 
-    if (ent.type === 'primitive') general.append(row('Forma', select(SHAPES, ent.shape, (v) => { ent.shape = v; commit('Forma'); })));
+    if (ent.type === 'primitive') {
+      general.append(row('Forma', select(SHAPES, ent.shape, (v) => { ent.shape = v; commit('Forma'); })));
+      // imagen encima (cartel, cuadro, póster…): también se puede arrastrar una imagen desde la 🗂 Galería
+      const imgs = Object.entries(this.project.assets || {}).filter(([, a]) => /^(png|jpe?g|webp|gif)$/i.test(a?.ext || '')).map(([id, a]) => [id, '🖼 ' + (a.name || id)]);
+      general.append(row('Imagen', searchSelect([['', '— sin imagen —'], ...Object.entries(TEXTURE_PRESETS).map(([k, v]) => [k, '🎨 ' + v]), ...imgs], ent.texture || '', (v) => { ent.texture = v || undefined; commit('Imagen'); })));
+    }
+    if (ent.type === 'sound') {
+      const S = (ent.sound ??= { ref: '', volume: 1, distance: 18, loop: true, autoplay: true });
+      const opts = [['', '— elige un sonido —'], ...(this.project.audio?.custom || []).map((c) => [c.name, '🎭 ' + c.name]), ...[...(this.project.sounds || []), ...BUILTIN_SOUNDS].map((x) => [x.id, (x.kind === 'music' ? '🎼 ' : '🔊 ') + x.name])];
+      general.append(section('🔊 Sonido ambiente', help("**Sonido ambiente**\nUn sonido que suena en este sitio: el río, una radio, el viento en una cueva… Cuanto más cerca está el jugador, más fuerte se oye; fuera de la distancia no se oye.\n\nTambién puedes arrastrar un sonido desde la 🗂 Galería a la escena."),
+        row('Sonido', searchSelect(opts, S.ref || '', (v) => { S.ref = v; commit('Sonido', false); })),
+        row('Volumen', slider(S.volume ?? 1, (v, d) => { S.volume = v; if (d) commit('Volumen', false); }, { min: 0, max: 2, step: 0.05 })),
+        row('Se oye hasta (m)', slider(S.distance ?? 18, (v, d) => { S.distance = v; if (d) commit('Distancia'); }, { min: 2, max: 80, step: 1 })),
+        row('', check(S.loop !== false, (v) => { S.loop = v; commit('Bucle', false); }, '🔁 En bucle (si no, suena una vez al acercarse)')),
+        row('', check(S.autoplay !== false, (v) => { S.autoplay = v; commit('Suena solo', false); }, 'Suena solo al empezar el juego'))));
+    }
     if (ent.type === 'build') {
       const rebuildHP = (label) => { syncBuildHealth(ent); commit(label); this.renderInspector(); };
       general.append(

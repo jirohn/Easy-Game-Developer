@@ -189,7 +189,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; }
 .tl-cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--danger); pointer-events: none; }
 
 #statusbar { position: relative; flex-shrink: 0; height: 28px; display: flex; align-items: center; gap: 10px; padding: 0 10px; background: #101217; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-#console { position: fixed; left: 0; right: 0; bottom: 28px; height: var(--console-h); background: #0d0f13; border-top: 1px solid var(--line); z-index: 30; display: flex; flex-direction: column; }
+#console { position: relative; flex: none; height: var(--console-h); background: #0d0f13; border-top: 1px solid var(--line); z-index: 7; display: flex; flex-direction: column; min-height: 80px; }
 #console-resizer { position: absolute; left: 0; right: 0; top: -4px; height: 8px; flex: none; background: transparent; cursor: row-resize; z-index: 31; }
 #console-resizer::after { content: ''; position: absolute; left: 0; right: 0; top: 3px; height: 2px; background: var(--line); }
 #console-resizer:hover::after, #console-resizer.dragging::after { background: var(--accent); }
@@ -264,7 +264,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; }
   #mobile-bar .btn { flex: 1; padding: 11px; font-size: 15px; }
   #mobile-bar .btn.active { border-color: var(--accent); color: var(--accent); }
   #statusbar { display: none; }
-  #console { bottom: 0; height: 45vh; }
+  #console { position: fixed; left: 0; right: 0; bottom: 0; height: 45vh; z-index: 30; }
 
   #viewport-overlay { left: 6px; right: 6px; top: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   #viewport-overlay::-webkit-scrollbar { display: none; }
@@ -882,3 +882,49 @@ body:has(.modal-wrap) .ob-card { display: none; }   /* la guía no tapa las vent
 .mat-layer-body { padding: 4px 8px 8px; border-top: 1px solid var(--border, #2c3340); }
 .mat-layer-body .vec2 { display: flex; gap: 4px; }
 .mat-layer-body .vec2 input { width: 100%; }
+
+/* ---------- Paneles flexibles (estilo Blender): desplegable arriba a la izquierda ---------- */
+.panel.area { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.area-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-bottom: 1px solid var(--line); background: #15181e; flex: none; min-height: 30px; }
+.area-head .spacer { flex: 1; }
+.area-head .area-extra:empty { display: none; }
+.area-extra, .area-extra-console { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.area-type { display: inline-flex; align-items: center; gap: 6px; background: #20242c; border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
+.area-type:hover { border-color: var(--accent); }
+.area-type b { font-weight: 600; }
+.area-type i { font-style: normal; color: var(--muted); font-size: 10px; }
+.area-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.panel.area > .area-body { padding: 10px; }
+.area-body > * { flex: none; }
+#console .area-body > * { flex: 1; min-height: 0; }
+#console .area-body { overflow: hidden; }
+#console .area-body > #console-body, #console .area-body > .area-gallery, #console .area-body > .area-hierarchy { overflow-y: auto; }
+#console .area-body > .area-hierarchy, #console .area-body > .area-gallery { padding: 8px 10px; }
+.area-menu { position: fixed; z-index: 200; min-width: 220px; background: #1a1d24; border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.5); display: flex; flex-direction: column; }
+.area-menu-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: none; border: 0; color: var(--text); font: inherit; font-size: 13px; text-align: left; border-radius: 6px; cursor: pointer; }
+.area-menu-item:hover { background: #262b35; }
+.area-menu-item.on { color: var(--accent); }
+.area-menu-item small { margin-left: auto; color: var(--muted); font-size: 11px; }
+.area-empty { color: var(--muted); font-size: 12.5px; padding: 14px 6px; text-align: center; line-height: 1.5; }
+.area-timeline { display: flex; flex-direction: column; min-height: 0; }
+#console .area-timeline { overflow: hidden; }
+.area-timeline .cine-tl.docked { position: static; height: auto; flex: 1; min-height: 0; background: transparent; border-top: 0; }
+.panel .area-timeline .cine-tl.docked { min-height: 320px; }
+.area-timeline > .code-toolbar, .area-timeline > .code-status { flex: none; }
+.panel .area-timeline .sv-scroll { padding: 6px 0; }
+/* galería en un panel */
+.ga-top { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+.ga-top .gal-search { flex: 1; min-width: 100px; }
+.ga-chips { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+.ga-chip { background: #20242c; border: 1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 2px 9px; font: inherit; font-size: 11.5px; cursor: pointer; }
+.ga-chip.on { color: #111; background: var(--accent); border-color: var(--accent); }
+.ga-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.ga-item { position: relative; background: #1b1f26; border: 1px solid var(--line); border-radius: 8px; padding: 5px; cursor: grab; display: flex; flex-direction: column; align-items: center; gap: 3px; user-select: none; touch-action: none; }
+.ga-item:hover { border-color: var(--accent); }
+.ga-item.dragging { opacity: .45; }
+.ga-thumb { width: 100%; aspect-ratio: 1; border-radius: 6px; background: #12151a; display: flex; align-items: center; justify-content: center; font-size: 28px; overflow: hidden; }
+.ga-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.ga-name { font-size: 11px; line-height: 1.2; text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; }
+.ga-badge { position: absolute; top: 3px; right: 4px; font-size: 10px; }
+.ga-ghost { position: fixed; z-index: 300; pointer-events: none; background: rgba(26,29,36,.92); border: 1px solid var(--accent); border-radius: 8px; padding: 4px 9px; font-size: 12px; transform: translate(12px, 12px); white-space: nowrap; }
+#viewport.ga-over { outline: 2px dashed var(--accent); outline-offset: -3px; }

@@ -51,10 +51,19 @@ export class StoryEditor {
   get list() { return this.story[this.kind]; }
   get item() { return this.list.find((x) => x.id === this.selectedId); }
 
+  // Donde se ve la historia: en el panel 🎬 Historia (abajo, por defecto) o, si ningún panel lo muestra, en el centro
+  get docked() { return !!this.app.areas?.shown('timeline'); }
+  get host() { return this.docked ? this.app.areas.node('timeline') : this.app.center; }
+  _showCenter() { this.app.center.classList.toggle('hidden', this.docked); }
+
   activate() {
     this.active = true;
     if (!this.item) this.selectedId = this.list[0]?.id || null;
-    this.app.center.classList.remove('hidden');
+    // al abrir la historia, el panel inferior pasa a 🎬 Historia (al salir vuelve a lo que tenía)
+    const A = this.app.areas;
+    if (A && !A.where('timeline')) { this._restore = { type: A.areas.bottom.type, open: A.bottomOpen() }; this._docking = true; A.set('bottom', 'timeline'); this._docking = false; }
+    else if (A?.where('timeline') === 'bottom' && !A.bottomOpen()) { this._restore = { type: 'timeline', open: false }; A.openBottom(true); }
+    this._showCenter();
     this._cineOpenFor = null;
     clear(this.app.overlay);
     if (this.app.engine?.modeBar) this.app.engine.modeBar.style.display = 'none';
@@ -65,6 +74,10 @@ export class StoryEditor {
     this.cine?.close();
     this._cineOpenFor = null;
     this.active = false; this.flush(); this.app.center.classList.add('hidden');
+    const A = this.app.areas, r = this._restore;
+    this._restore = null;
+    this.app.areas?.node('timeline')?.replaceChildren(this._idleNode());
+    if (A && r && A.areas.bottom.type === 'timeline') { if (r.type !== 'timeline') A.set('bottom', r.type); A.openBottom(r.open); }
     const e = this.app.engine; if (e?.modeBar) e.modeBar.style.display = e.view?.renderModes ? '' : 'none';
   }
   refresh() { if (this.active) this.renderPanels(); }
@@ -79,7 +92,7 @@ export class StoryEditor {
   setMode(m) {
     this.flush();
     this._mode = m;
-    if (!this.visualOn) { this.cine?.close(); this._cineOpenFor = null; this.app.center.classList.remove('hidden'); if (this.app.engine?.modeBar) this.app.engine.modeBar.style.display = 'none'; }
+    if (!this.visualOn) { this.cine?.close(); this._cineOpenFor = null; this._showCenter(); if (this.app.engine?.modeBar) this.app.engine.modeBar.style.display = 'none'; }
     this.renderPanels();
   }
   setVisual(on) { this.setMode(on ? 'visual' : 'code'); }
@@ -112,7 +125,8 @@ export class StoryEditor {
       else this.cine.renderRight();
       return;
     }
-    if (this.cine?.open) { this.cine.close(); this._cineOpenFor = null; this.app.center.classList.remove('hidden'); }
+    if (this.cine?.open) { this.cine.close(); this._cineOpenFor = null; }
+    this._showCenter();
     this.renderCenter(); this.renderRight();
   }
 
@@ -134,8 +148,24 @@ export class StoryEditor {
     }
   }
 
+  // un panel ha cambiado (p. ej. se ha movido 🎬 Historia): se vuelve a colocar todo
+  onAreasChanged() {
+    if (!this.active || this._docking) return;
+    if (!this.docked) this.app.center.classList.add('hidden');
+    if (this.visualOn && this.cine?.open) { this.cine._panel(); return; }
+    this._showCenter();
+    if (!this.docked) clear(this.app.areas?.node('timeline') || el('div')).append(this._idleNode());
+    this.renderCenter();
+  }
+
+  _idleNode() {
+    return el('div', { class: 'area-empty' }, '🎬 Aquí se ven las cinemáticas (línea de tiempo), misiones, gatillos y capítulos. ',
+      button('Abrir la Historia', () => this.app.switchTab('story'), 'small primary'));
+  }
+
   renderCenter() {
-    const C = this.app.center;
+    if (this.docked) this.app.center.classList.add('hidden');
+    const C = this.host;
     const it = this.item;
     if (!it) { clear(C).append(el('div', { class: 'hint', style: { padding: '20px' } }, 'Elige o crea un elemento de la historia a la izquierda.')); return; }
     if (this.mode === 'code') return this.renderCode(clear(C), it);

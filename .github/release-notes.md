@@ -6,6 +6,15 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🪟 **Paneles flexibles, como en Blender**: el panel izquierdo, el derecho y el de abajo tienen arriba a la izquierda un desplegable para elegir qué muestran: 🧰 Herramientas, 🔧 Inspector, 🌳 Jerarquía, 🖥 Consola, 🎬 Historia o 🗂 Galería. Si eliges algo que ya se ve en otro panel, los dos se intercambian. La elección se recuerda.
+- 🎬 **La Historia, en el panel de abajo**: al abrir 🎬 Historia, la línea de tiempo de las cinemáticas (y las misiones, gatillos y capítulos) se abre abajo a todo el ancho, en vez de quedar apretada entre los dos paneles. Al salir, el panel de abajo vuelve a lo que tenía.
+- 🗂 **Galería en un panel con arrastrar y soltar**: todos los modelos, personajes, Parts, equipo, sonidos, imágenes, micro-códigos y animaciones del proyecto (y lo guardado en la galería de otros proyectos, con 🌐), con búsqueda y categorías. Arrástralo a la escena 3D y se coloca donde lo sueltes: modelo → objeto, personaje → NPC, Part → pieza, equipo → recogible, sonido → 🔊 sonido ambiente, imagen → cartel. Los ⚡ micro-códigos y las 🎞 animaciones se sueltan encima de un objeto para ponérselos.
+- 🔊 **Nuevo «Sonido ambiente»**: un sonido que suena en un sitio (un río, una radio, el viento…), más fuerte cuanto más cerca está el jugador. Volumen, distancia, en bucle o una vez al acercarse.
+- 🖼 **Imagen en las primitivas** y nueva forma **Cartel (vertical)** para cuadros y pósteres.
+- ↕ **Al subir la consola (o el panel de abajo), los paneles laterales y la vista 3D se acortan** en vez de quedar tapados: ya no se pierde contenido.
+- ✨ **Entrada del logo NIR fluida**: un único giro continuo que frena poco a poco hasta su sitio, sin tirones, con el destello suave justo en el tono alto del sonido.
+
+### Anteriores (v0.1.54)
 - 🎼 **Nuevo sonido de la presentación**: un acorde suave que sube de tono en dos escalones con un soplo de aire, se asienta con un destello leve y se apaga despacio (sobrio y moderno, sin «aviso de megafonía»).
 - ✨ **El logo NIR entra al ritmo del sonido**: gira y sube en los mismos dos tramos que el tono, llega con un destello justo cuando el acorde alcanza su nota y se queda quieto mientras el sonido se apaga.
 

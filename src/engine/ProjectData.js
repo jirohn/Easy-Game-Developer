@@ -31,6 +31,7 @@ export const ENTITY_TYPES = {
   trigger: { name: 'Zona', icon: '▢' },
   vehicle: { name: 'Vehículo', icon: '🚗' },
   particles: { name: 'Emisor de partículas', icon: '✦' },
+  sound: { name: 'Sonido ambiente', icon: '🔊' },
 };
 
 export function createEntity(type, o = {}) {
@@ -55,6 +56,8 @@ export function createEntity(type, o = {}) {
   if (type === 'pickup') base.props.qty = 1;
   if (type === 'vehicle') { base.collidable = true; base.vehicle = { kind: 'car' }; }
   if (type === 'particles') { base.collidable = false; base.emitters = [newEmitter({ pos: [0, 0, 0] })]; }
+  // sonido que suena en un sitio: más fuerte cuanto más cerca está el jugador
+  if (type === 'sound') { base.collidable = false; base.sound = { ref: '', volume: 1, distance: 18, loop: true, autoplay: true }; }
   base.grips = [];
   const data = clone(o);
   const ent = { ...base, ...data, props: { ...base.props, ...(data.props || {}) }, id: data.id || base.id };

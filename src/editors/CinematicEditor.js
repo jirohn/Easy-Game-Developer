@@ -310,8 +310,11 @@ export class CinematicEditor {
   // ---------- línea de tiempo (abajo) ----------
   _panel() {
     this.panel?.remove();
-    const host = this.app.engine.container;
-    this.panel = el('div', { class: 'cine-tl' });
+    // la línea de tiempo va en el panel 🎬 Historia si alguno lo muestra; si no, sobre la vista 3D
+    const A = this.app.areas, docked = !!A?.shown('timeline');
+    const host = docked ? A.node('timeline') : this.app.engine.container;
+    if (docked) host.replaceChildren();
+    this.panel = el('div', { class: 'cine-tl' + (docked ? ' docked' : '') });
     host.append(this.panel);
     this.bar = el('div', { class: 'cine-bar' });
     this.body = el('div', { class: 'cine-body' });

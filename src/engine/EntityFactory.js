@@ -7,13 +7,14 @@ import { buildItem } from './ItemBuilder.js';
 import { buildPrefab, findPrefab } from './PrefabSystem.js';
 import { buildPieceObject } from './BuildSystem.js';
 import { clipPartModels, resolvePart, getPartBuffer } from './PartSystem.js';
+import { textureFromRef } from './PrefabSystem.js';
 import { applyMaterialLayers } from './MaterialLayers.js';
 import { applyEntityPaint } from './PaintSystem.js';
 import { createParticleEmitter } from './ParticleSystem.js';
 import { DEG } from './utils.js';
 import { buildVehicle } from './VehicleSystem.js';
 
-export const SHAPES = { box: 'Cubo', sphere: 'Esfera', cylinder: 'Cilindro', cone: 'Cono', capsule: 'Cápsula', torus: 'Toro', plane: 'Plano', ramp: 'Rampa' };
+export const SHAPES = { box: 'Cubo', sphere: 'Esfera', cylinder: 'Cilindro', cone: 'Cono', capsule: 'Cápsula', torus: 'Toro', plane: 'Plano', card: 'Cartel (vertical)', ramp: 'Rampa' };
 
 function shapeGeo(shape) {
   switch (shape) {
@@ -23,6 +24,7 @@ function shapeGeo(shape) {
     case 'capsule': return new THREE.CapsuleGeometry(0.35, 0.5, 6, 16);
     case 'torus': return new THREE.TorusGeometry(0.4, 0.12, 12, 32);
     case 'plane': return new THREE.BoxGeometry(1, 0.05, 1);
+    case 'card': return new THREE.BoxGeometry(1, 1, 0.03);   // cartel / cuadro vertical
     case 'ramp': {
       const s = new THREE.Shape();
       s.moveTo(-0.5, -0.5); s.lineTo(0.5, -0.5); s.lineTo(0.5, 0.5); s.lineTo(-0.5, -0.5);
@@ -49,6 +51,8 @@ export function buildEntityObject(ent, project, { editor = false, getBuffer = nu
   switch (ent.type) {
     case 'primitive': {
       obj = new THREE.Mesh(shapeGeo(ent.shape), new THREE.MeshStandardMaterial({ color: ent.color, roughness: 0.6, metalness: 0.05 }));
+      // imagen sobre la primitiva (p. ej. un cartel arrastrado desde la galería)
+      if (ent.texture) { const t = textureFromRef(ent.texture, getBuffer, ent.textureRepeat || 1); if (t) { obj.material.map = t; obj.material.color.set(ent.color || '#ffffff'); obj.material.needsUpdate = true; } }
       obj.castShadow = true;
       obj.receiveShadow = true;
       break;
@@ -153,6 +157,22 @@ export function buildEntityObject(ent, project, { editor = false, getBuffer = nu
         }
         helper.userData.editorHelper = true;
         obj.add(helper);
+      }
+      break;
+    }
+    case 'sound': {
+      obj = new THREE.Group();
+      if (editor) {
+        // altavoz: solo se ve en el editor
+        const m = new THREE.MeshBasicMaterial({ color: '#ffb84d' });
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 0.22), m);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.3, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#ffb84d', side: THREE.DoubleSide }));
+        cone.rotation.z = -Math.PI / 2; cone.position.x = 0.24;
+        const ring = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.5, (ent.sound?.distance || 18) - 0.05), ent.sound?.distance || 18, 64), new THREE.MeshBasicMaterial({ color: '#ffb84d', transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false }));
+        ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02 - 0.6;
+        const g = new THREE.Group(); g.position.y = 0.6; g.add(box, cone, ring);
+        g.traverse((o) => { o.userData.solid = false; o.userData.noCollide = true; });
+        obj.add(g);
       }
       break;
     }

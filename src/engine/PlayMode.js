@@ -1414,6 +1414,7 @@ export class PlayMode {
         ss.driving = !!this.vehicles.driving; ss.night = (this.env?.nightK ?? 0) > 0.5; ss.health = this.p.health;
         this.audio.stateFn ??= () => this._sndState;
         if (this.story?.cin) this.audio.stopRuleLoops(); else this.audio.updateRules(ss);
+        this._updateSoundEmitters();
       }
       (this.physics ??= new Physics(this)).update(dt);
       this._waterContacts(dt);
@@ -2009,6 +2010,31 @@ export class PlayMode {
     this.camera.position.copy(desired);
     if (this._shake > 0) { const k = this._shake; this.camera.position.x += (Math.random() - 0.5) * k; this.camera.position.y += (Math.random() - 0.5) * k; this._shake = Math.max(0, k - 0.016 * 2.5); }
     this.camera.lookAt(target);
+  }
+
+  // ---------- Sonidos ambiente (🔊): suenan en su sitio, más fuerte cuanto más cerca ----------
+  _updateSoundEmitters() {
+    const A = this.audio;
+    if (!A?.ctx) return;
+    const pp = this.p.pos;
+    for (const h of this.handles) {
+      if (h.type !== 'sound') continue;
+      const S = h.data.sound || {};
+      if (!S.ref || S.autoplay === false && !h._sndOn) continue;
+      const d = h.object.getWorldPosition(this._sndTmp ||= new V()).distanceTo(pp);
+      const range = Math.max(1, S.distance || 18);
+      const v = (S.volume ?? 1) * Math.pow(Math.max(0, 1 - d / range), 1.5) * (h.object.visible === false || h.data.active === false ? 0 : 1);
+      if (S.loop !== false) {
+        if (!h._snd && !h._sndPending && v > 0.001) {
+          h._sndPending = true;
+          A.play(S.ref, { loop: true, volume: 0.0001, throttle: 0 }).then((x) => { h._sndPending = false; h._snd = x; });
+        }
+        if (h._snd) h._snd.gain.gain.setTargetAtTime(Math.max(0.0001, v), A.ctx.currentTime, 0.15);
+      } else if (!h._sndPlayed && v > 0.02) {
+        h._sndPlayed = true;   // sin bucle: suena una vez al acercarse
+        A.play(S.ref, { volume: v, throttle: 0 });
+      }
+    }
   }
 
   // ---------- Lo que tapa al jugador se vuelve semitransparente ----------
@@ -2870,6 +2896,7 @@ export class PlayMode {
   }
 
   dispose() {
+    for (const h of this.handles || []) { try { h._snd?.stop(); } catch { /* nada */ } h._snd = null; }
     try { this.lod?.dispose(); } catch { /* nada */ }
     this.lod = null;
     try { this.batcher?.dispose(); } catch { /* nada */ }
