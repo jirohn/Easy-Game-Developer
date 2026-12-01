@@ -2,7 +2,7 @@
 // propiedades de material. Cada trazo se guarda en la entidad y se proyecta
 // como un decal sobre sus mallas, así que funciona igual en editor y en juego.
 import * as THREE from 'three';
-import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
+import { PaintDecalGeometry } from './PaintDecal.js';
 import { uid } from './utils.js';
 
 // Pinceles built-in de la carpeta src/assets/pencils.
@@ -236,6 +236,78 @@ function decalMaterial(layer, getBuffer) {
   return mat;
 }
 
+// ---------- Relieve del objeto pintado ----------
+// La pintura usa el normal map (o el bump map) y la oclusión del objeto, con
+// sus UV originales, para que en un muro de ladrillos se hunda en las juntas.
+function hostMaterial(mesh) {
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  return mats.find((m) => m?.normalMap || m?.bumpMap) || mats.find((m) => m?.aoMap) || null;
+}
+
+function hostUvName(hm) {
+  const t = hm?.normalMap || hm?.bumpMap || hm?.aoMap;
+  const ch = t?.channel || 0;
+  return ch ? `uv${ch}` : 'uv';
+}
+
+const hostTexCache = new WeakMap();
+function hostTex(tex) {
+  if (!tex) return null;
+  let c = hostTexCache.get(tex);
+  if (!c || c.version !== tex.version) {
+    c = tex.clone();
+    c.channel = 1; // UV del objeto copiadas en el decal
+    c.needsUpdate = true;
+    hostTexCache.set(tex, c);
+  }
+  return c;
+}
+
+// Cuando la capa ya tiene su propio normal map (musgo…), el del objeto se suma en el shader.
+function addHostNormal(mat, hostMap, scale) {
+  const uniforms = { egdHostNormal: { value: hostMap }, egdHostScale: { value: scale.clone() } };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 egdHostUv;\nvarying vec2 vEgdHostUv;\nuniform mat3 egdHostUvT;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvEgdHostUv = (egdHostUvT * vec3(egdHostUv, 1.0)).xy;');
+    sh.uniforms.egdHostUvT = { value: hostMap.matrix };
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform sampler2D egdHostNormal; uniform vec2 egdHostScale; varying vec2 vEgdHostUv;
+mat3 egdTangentFrame(vec3 eye_pos, vec3 surf_norm, vec2 uv) {
+  vec3 q0 = dFdx(eye_pos.xyz); vec3 q1 = dFdy(eye_pos.xyz);
+  vec2 st0 = dFdx(uv.st); vec2 st1 = dFdy(uv.st);
+  vec3 N = surf_norm; vec3 q1perp = cross(q1, N); vec3 q0perp = cross(N, q0);
+  vec3 T = q1perp * st0.x + q0perp * st1.x; vec3 B = q1perp * st0.y + q0perp * st1.y;
+  float det = max(dot(T, T), dot(B, B)); float scale = (det == 0.0) ? 0.0 : inversesqrt(det);
+  return mat3(T * scale, B * scale, N);
+}`)
+      .replace('#include <normal_fragment_maps>', `vec3 egdGeoN = normal;
+#include <normal_fragment_maps>
+{
+  vec3 hN = texture2D(egdHostNormal, vEgdHostUv).xyz * 2.0 - 1.0;
+  hN.xy *= egdHostScale;
+  mat3 hT = egdTangentFrame(-vViewPosition, egdGeoN, vEgdHostUv);
+  vec3 hostN = normalize(hT * hN);
+  normal = normalize(normal + hostN - egdGeoN);
+}`);
+  };
+  mat.customProgramCacheKey = () => 'egdHostNormal';
+}
+
+function applyHostRelief(mat, hm) {
+  if (!hm) return;
+  if (hm.aoMap) { mat.aoMap = hostTex(hm.aoMap); mat.aoMapIntensity = hm.aoMapIntensity ?? 1; }
+  if (hm.normalMap) {
+    const scale = hm.normalScale?.clone?.() || new THREE.Vector2(1, 1);
+    if (mat.normalMap) addHostNormal(mat, hm.normalMap, scale);
+    else { mat.normalMap = hostTex(hm.normalMap); mat.normalScale = scale; mat.normalMapType = hm.normalMapType ?? THREE.TangentSpaceNormalMap; }
+  } else if (hm.bumpMap && !mat.normalMap) {
+    mat.bumpMap = hostTex(hm.bumpMap); mat.bumpScale = hm.bumpScale ?? 1;
+  }
+}
+
 // Los borradores no se guardan como decales: eliminan trazos de las demás
 // capas en el momento de generar la vista (sin destruir los datos originales).
 function visibleLayers(layers) {
@@ -268,7 +340,11 @@ export function applyEntityPaint(obj, ent, getBuffer = null) {
   const out = [];
   for (const { layer, strokes } of visibleLayers(layers)) {
     if (!strokes.length) continue;
-    const material = decalMaterial(layer, getBuffer);
+    const mats = new Map(); // un material por material del objeto (para su relieve)
+    const matFor = (hm) => {
+      if (!mats.has(hm)) { const m = decalMaterial(layer, getBuffer); applyHostRelief(m, hm); mats.set(hm, m); }
+      return mats.get(hm);
+    };
     let used = false;
     for (const st of strokes) {
       const mesh = targetMesh(obj, st.shape);
@@ -282,9 +358,10 @@ export function applyEntityPaint(obj, ent, getBuffer = null) {
       const orientation = new THREE.Euler().setFromQuaternion(q);
       const size = Math.max(0.08, st.size || 0.9);
       let geo = null;
-      try { geo = new DecalGeometry(mesh, pos, orientation, new THREE.Vector3(size, size, Math.max(0.25, size))); } catch { geo = null; }
+      const hm = hostMaterial(mesh);
+      try { geo = new PaintDecalGeometry(mesh, pos, orientation, new THREE.Vector3(size, size, Math.max(0.25, size)), hostUvName(hm)); } catch { geo = null; }
       if (!geo || !geo.attributes.position?.count) { geo?.dispose(); continue; }
-      const decal = new THREE.Mesh(geo, material);
+      const decal = new THREE.Mesh(geo, matFor(hm));
       decal.userData.paintDecal = true;
       decal.userData.paintLayer = layer.id;
       decal.userData.solid = false;
@@ -295,7 +372,7 @@ export function applyEntityPaint(obj, ent, getBuffer = null) {
       out.push(decal);
       used = true;
     }
-    if (!used) material.dispose();
+    if (!used) for (const m of mats.values()) m.dispose();
   }
   return out;
 }

@@ -6,6 +6,11 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🎨 **Capas de pintura que se pueden volver a elegir**: lista de capas en el inspector; pulsa una para seguir pintando con ella. Cada pieza recuerda su capa activa (antes, al pintar otra pieza se creaban capas nuevas). ▲▼ para ordenar cuál se ve encima.
+- 🧱 **La pintura respeta el relieve del objeto**: usa su normal map (o bump map) y su oclusión, así que en un muro de ladrillos la pintura y el musgo también se hunden en las juntas.
+- 🐞 Quitado un «null» que aparecía en el inspector de piezas modulares sin variantes.
+
+### Anteriores (v0.1.38)
 - 🧱 **Editar varias piezas modulares a la vez**: selecciona varias del mismo tipo y en «🧱 Pieza modular» cambias a la vez variante, relleno al escalar, trozos 2×2 / mitades, rompible y ajustar a la rejilla.
 - 🧩 **Decorar piezas con shapes propias**: en el editor de Parts cada shape (+ Caja, + Cilindro…) puede tener su propio material, color, textura (presets o una imagen tuya), repetición, rugosidad y metal. Ejemplo: el pasamanos de metal de una barandilla de madera.
   - Los cutters también recortan esas shapes; se puede desactivar con «Le afectan los cutters».

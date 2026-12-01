@@ -919,13 +919,18 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
       this.select(ent.id);
     }
     const paint = (ent.paint ||= migratePaint({ layers: [] }));
-    let layer = paint.layers.find((l) => l.id === this.paintLayerId);
-    if (!layer || layer.brush !== this.paintBrush) {
-      layer = newPaintLayer({ ...this.paintSettings, brush: this.paintBrush, name: PAINT_BRUSHES[this.paintBrush]?.name || 'Capa' });
+    // cada pieza recuerda su capa activa; si no hay ninguna se crea una
+    let layer = paint.layers.find((l) => l.id === paint.active) || paint.layers.find((l) => l.id === this.paintLayerId) || paint.layers[paint.layers.length - 1];
+    if (!layer) {
+      layer = newPaintLayer({ ...this.paintSettings, brush: this.paintBrush, name: 'Capa 1' });
       paint.layers.push(layer);
-      this.paintLayerId = layer.id;
     }
-    Object.assign(layer, this.paintSettings, { brush: this.paintBrush });
+    if (paint.active !== layer.id || this.paintLayerId !== layer.id) {
+      paint.active = layer.id;
+      this.paintLayerId = layer.id;
+      this.syncPaintSettings(layer);
+      if (!this.paintTouched) this.renderInspector();
+    }
     const size = Math.max(0.08, Number(layer.size) || 0.9);
     const last = layer.strokes[layer.strokes.length - 1];
     if (last && last.shape === (mesh.userData.partShapeId || '') && new THREE.Vector3().fromArray(last.pos).distanceTo(point) < size * 0.22) return;
@@ -2156,7 +2161,7 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
         row('Material', select(Object.entries(BUILD_MATERIALS).map(([k, v]) => [k, v.name]), ent.material, (v) => { ent.material = v; rebuildHP('Material'); })),
         (() => {
           const part = ent.partId ? P.parts?.find((x) => x.id === ent.partId) : null;
-          if (!part?.variants?.length) return null;
+          if (!part?.variants?.length) return '';
           return row('Variante', select([['', 'Aleatoria (por id)'], ...part.variants.map((v) => [v.id, v.name])], ent.variant || '', (v) => { ent.variant = v; commit('Variante de la pieza'); this.renderInspector(); }));
         })(),
         row('Relleno al escalar', select({ off: 'No (estirar)', on: 'Sí (añadir Parts)' }, this.fillEnabled(ent) ? 'on' : 'off', (v) => { ent.fillMode = v; commit('Relleno', false); this.drawFillCorners(); this.renderInspector(); })),
@@ -2324,14 +2329,14 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
   // Inspector de pintura: capas, pincel, textura y propiedades de material.
   paintSection(ent) {
     if (['spawn', 'light', 'trigger', 'particles'].includes(ent.type)) return null;
-    const s = section('🎨 Pintura', help("**Pintura de la pieza**\nPinta spray, musgo/enredadera o una textura propia sobre esta pieza. Cada capa tiene su color, brillo, emisión y normal map.\n\n**Cómo pintar**\nPulsa «Modo pintar» (o 🎨 Pintar arriba) y haz clic/arrastra sobre la pieza en la vista 3D. Los trazos se guardan en esta entidad, no en todas las del mismo tipo.\n\n**Consejo**\nUsa el pincel «Borrar» en otra capa para quitar trazos sin destruir la geometría."),
+    const s = section('🎨 Pintura', help("**Pintura de la pieza**\nPinta spray, musgo/enredadera o una textura propia sobre esta pieza. Cada capa tiene su color, brillo, emisión y normal map.\n\n**Cómo pintar**\nPulsa «Modo pintar» (o 🎨 Pintar arriba) y haz clic/arrastra sobre la pieza en la vista 3D. Los trazos se guardan en esta entidad, no en todas las del mismo tipo.\n\n**Capas**\nPulsa una capa de la lista para seguir pintando con ella; cada pieza recuerda su capa activa. ▲▼ cambian cuál se ve encima.\n\n**Relieve**\nLa pintura usa el normal map del objeto: en un muro de ladrillos también se hunde en las juntas.\n\n**Consejo**\nUsa el pincel «Borrar» en otra capa para quitar trazos sin destruir la geometría."),
       el('div', { class: 'btn-row' },
         button(this.paintMode ? '✕ Salir de pintar' : '🖌️ Modo pintar', () => this.setPaintMode(!this.paintMode), this.paintMode ? 'small active' : 'small primary', 'Atajo V'),
         button('+ Capa', () => {
           const paint = (ent.paint ||= migratePaint({ layers: [] }));
           const layer = newPaintLayer({ ...this.paintSettings, brush: this.paintBrush, name: `Capa ${paint.layers.length + 1}` });
           paint.layers.push(layer);
-          this.paintLayerId = layer.id;
+          paint.active = this.paintLayerId = layer.id;
           this.syncPaintSettings(layer);
           this.app.commit('Añadir capa de pintura', false);
           this.lastRev = this.app.rev;
@@ -2344,22 +2349,37 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
       s.append(hint('Sin pintura. Añade una capa y entra en modo pintar para aplicar spray, musgo o texturas sobre la pieza.'));
       return s;
     }
-    s.append(row('Capa', select([...layers.map((l, i) => [l.id, `${i + 1}. ${l.name || PAINT_BRUSHES[l.brush]?.name || l.brush}`]), ['__new', '+ nueva capa']], this.paintLayerId || layers[0].id, (v) => {
-      if (v === '__new') {
-        const l = newPaintLayer({ ...this.paintSettings, brush: this.paintBrush, name: `Capa ${layers.length + 1}` });
-        layers.push(l);
-        this.paintLayerId = l.id;
-      } else {
-        this.paintLayerId = v;
-        this.syncPaintSettings(layers.find((l) => l.id === v));
-      }
-      this.app.commit('Capa de pintura', false);
-      this.lastRev = this.app.rev;
+    const cur = layers.find((l) => l.id === paint.active) || layers.find((l) => l.id === this.paintLayerId) || layers[layers.length - 1];
+    const pick = (l) => {
+      paint.active = this.paintLayerId = l.id;
+      this.syncPaintSettings(l);
       this.renderInspector();
-    })));
-    const layer = layers.find((l) => l.id === this.paintLayerId) || layers[0];
+    };
+    const move = (l, d) => {
+      const i = layers.indexOf(l), j = i + d;
+      if (j < 0 || j >= layers.length) return;
+      [layers[i], layers[j]] = [layers[j], layers[i]];
+      this.app.commit('Ordenar capas', false);
+      this.lastRev = this.app.rev;
+      this.repaintEntity(ent);
+      this.renderInspector();
+    };
+    // lista de capas: pulsa una para seguir pintando con ella (la de arriba se ve encima)
+    const list = el('div', { class: 'paint-layers' });
+    [...layers].reverse().forEach((l) => {
+      const on = l.id === cur.id;
+      const sw = el('span', { class: 'paint-layer-sw', style: { background: l.brush === 'erase' ? 'transparent' : l.color } });
+      list.append(el('div', { class: 'paint-layer' + (on ? ' on' : ''), title: 'Pulsa para pintar con esta capa', onclick: () => pick(l) },
+        sw,
+        el('span', { class: 'paint-layer-name' }, `${on ? '🖌️ ' : ''}${l.name || 'Capa'}`),
+        el('span', { class: 'paint-layer-info' }, `${PAINT_BRUSHES[l.brush]?.name || l.brush} · ${l.strokes?.length || 0}`),
+        el('button', { class: 'small', title: 'Subir (se ve encima)', onclick: (e) => { e.stopPropagation(); move(l, 1); } }, '▲'),
+        el('button', { class: 'small', title: 'Bajar', onclick: (e) => { e.stopPropagation(); move(l, -1); } }, '▼')));
+    });
+    s.append(list, hint('Pulsa una capa para seguir pintando con ella. Las de arriba se ven encima.'));
+    const layer = cur;
     if (!layer) return s;
-    this.paintLayerId = layer.id;
+    paint.active = this.paintLayerId = layer.id;
     this.syncPaintSettings(layer);
 
     const update = (label, rebuild = false) => {
@@ -2400,8 +2420,8 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
         button('Quitar capa', () => {
           const i = layers.indexOf(layer);
           if (i >= 0) layers.splice(i, 1);
-          this.paintLayerId = layers[0]?.id || '';
-          this.syncPaintSettings(layers[0]);
+          paint.active = this.paintLayerId = layers[layers.length - 1]?.id || '';
+          this.syncPaintSettings(layers[layers.length - 1]);
           this.app.commit('Quitar capa de pintura', false);
           this.lastRev = this.app.rev;
           this.repaintEntity(ent);
