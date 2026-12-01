@@ -6,6 +6,7 @@
 import { el, row, button, num, text, check, select, hint, textarea, vec3, searchSelect } from '../ui/ui.js';
 import { STORY_EVENTS } from '../engine/StorySystem.js';
 import { BUILTIN_SOUNDS } from '../engine/AudioSystem.js';
+import { voiceButtons } from '../ui/VoiceUI.js';
 
 // ---------- catálogo con nombres fáciles ----------
 // campo: [clave, etiqueta, tipo, valor por defecto]
@@ -207,7 +208,12 @@ function card(ctx, list, i, catalog, kindKey) {
     i > 0 ? button('↑', () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; ctx.change('Orden'); ctx.rerender(); }, 'small', 'Subir') : null,
     i < list.length - 1 ? button('↓', () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; ctx.change('Orden'); ctx.rerender(); }, 'small', 'Bajar') : null,
     button('🗑', () => { list.splice(i, 1); ctx.change('Borrar'); ctx.rerender(); }, 'small', 'Borrar'));
-  return el('div', { class: 'sv-card sv-' + (kindKey === 'cond' ? 'cond' : kindKey === 'type' ? 'step' : 'act') }, head, ...D.f.map((f) => field(ctx, a, f)));
+  // 🗣 los subtítulos y diálogos se pueden convertir a voz
+  const talk = ctx.app && (k === 'say' || k === 'dialog' || k === 'choice') ? voiceButtons(ctx.app, a, {
+    fit: (d) => { const need = Math.ceil((d + 0.3) * 10) / 10; if (kindKey === 'do' && k === 'say') a.secs = Math.max(a.secs ?? 0, need); else if (k === 'say') a.duration = Math.max(a.duration ?? 0, need); },
+    onChange: () => ctx.rerender?.(),
+  }) : null;
+  return el('div', { class: 'sv-card sv-' + (kindKey === 'cond' ? 'cond' : kindKey === 'type' ? 'step' : 'act') }, head, ...D.f.map((f) => field(ctx, a, f)), talk);
 }
 export { card };
 

@@ -3,6 +3,7 @@
 import { migrateStory, STORY_EVENTS, STORY_ACTIONS, STORY_STEPS } from '../engine/StorySystem.js';
 import { uid } from '../engine/utils.js';
 import { CinematicEditor } from './CinematicEditor.js';
+import { voiceMany } from '../ui/VoiceUI.js';
 import { visualForm } from './StoryVisual.js';
 import { StoryNodes } from './StoryNodes.js';
 import { el, section, row, button, text, check, listItem, clear, hint, select, help } from '../ui/ui.js';
@@ -109,7 +110,7 @@ export class StoryEditor {
   // cambios de las fichas y los nodos: se guardan solos al momento
   ctx() {
     return {
-      P: this.project, S: this.story,
+      P: this.project, S: this.story, app: this.app,
       change: () => { this._pending = true; clearTimeout(this._autoT); this._autoT = setTimeout(() => { this.flush(); this.renderLeft(); }, 450); },
       rerender: () => this.renderCenter(),
       renderLeft: () => { clearTimeout(this._leftT); this._leftT = setTimeout(() => this.renderLeft(), 400); },
@@ -192,6 +193,16 @@ export class StoryEditor {
     const t = [];
     if (this.kind === 'cinematics') t.push(button('▶ Probar', () => { this.flush(); this.app.play({ cinematic: it.id }); }, 'small primary'));
     if (this.kind === 'chapters') t.push(button('▶ Jugar desde aquí', () => { this.flush(); this.app.play({ chapter: it.id }); }, 'small primary'));
+    // 🗣 todos los subtítulos de esta cosa (pasos «Alguien habla», diálogos, preguntas…) a voz
+    const talks = [];
+    const walk = (o) => {
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o)) { o.forEach(walk); return; }
+      if ((o.do === 'say' || o.do === 'dialog' || o.type === 'say' || o.type === 'choice') && typeof o.text === 'string') talks.push(o);
+      for (const v of Object.values(o)) if (v && typeof v === 'object') walk(v);
+    };
+    walk(it);
+    if (talks.length) t.push(button(`🗣 Voces (${talks.length})`, async (e) => { if (await voiceMany(this.app, talks, { all: !!e?.shiftKey })) this.renderCenter(); }, 'small', 'Convierte a voz los subtítulos que aún no la tienen (Mayús+clic: rehacerlas todas)'));
     t.push(button('Duplicar', () => { const c = JSON.parse(JSON.stringify(it)); c.id = uid(this.kind.slice(0, 3)); c.name = (c.name || '') + ' (copia)'; this.list.push(c); this.app.commit('Duplicar'); this.open(this.kind, c.id); }, 'small'));
     t.push(button('Borrar', () => { if (!confirm('¿Borrar ' + (it.name || it.id) + '?')) return; this.story[this.kind] = this.list.filter((x) => x !== it); this.selectedId = this.list[0]?.id; this.app.commit('Borrar'); this.renderPanels(); }, 'small danger'));
     return t;

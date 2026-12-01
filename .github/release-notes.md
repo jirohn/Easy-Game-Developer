@@ -6,6 +6,11 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🗣 **Voces IA para los diálogos, gratis y en tu ordenador**: cada subtítulo de la historia tiene un botón **🗣** para convertirlo en voz. En la línea de tiempo de las cinemáticas sale dentro de cada clip de diálogo (🔊 cuando ya tiene voz), y en las fichas «Alguien habla», «Subtítulo», «Diálogo» y «Pregunta» de misiones, gatillos y capítulos. «🗣 Voces para todos» convierte de golpe los que faltan (Mayús+clic: rehacerlos todos).
+- 🎭 **Una voz para cada personaje**: voces de España, México e inglés (Piper), con tono y velocidad propios. Cada personaje empieza con una voz distinta y se cambia en el inspector del diálogo («▶ Probar» para oírla). Si cambias el texto, el botón avisa de que hay que rehacer la voz.
+- La voz se guarda como un sonido normal del proyecto: el clip se alarga solo si la voz dura más que el subtítulo, en el juego una frase corta la anterior, y el juego exportado no necesita nada más. La primera vez se descarga el motor (~30 MB) y cada voz (~30-75 MB); después funciona sin internet.
+
+### Anteriores (v0.1.55)
 - 🪟 **Paneles flexibles, como en Blender**: el panel izquierdo, el derecho y el de abajo tienen arriba a la izquierda un desplegable para elegir qué muestran: 🧰 Herramientas, 🔧 Inspector, 🌳 Jerarquía, 🖥 Consola, 🎬 Historia o 🗂 Galería. Si eliges algo que ya se ve en otro panel, los dos se intercambian. La elección se recuerda.
 - 🎬 **La Historia, en el panel de abajo**: al abrir 🎬 Historia, la línea de tiempo de las cinemáticas (y las misiones, gatillos y capítulos) se abre abajo a todo el ancho, en vez de quedar apretada entre los dos paneles. Al salir, el panel de abajo vuelve a lo que tenía.
 - 🗂 **Galería en un panel con arrastrar y soltar**: todos los modelos, personajes, Parts, equipo, sonidos, imágenes, micro-códigos y animaciones del proyecto (y lo guardado en la galería de otros proyectos, con 🌐), con búsqueda y categorías. Arrástralo a la escena 3D y se coloca donde lo sueltes: modelo → objeto, personaje → NPC, Part → pieza, equipo → recogible, sonido → 🔊 sonido ambiente, imagen → cartel. Los ⚡ micro-códigos y las 🎞 animaciones se sueltan encima de un objeto para ponérselos.

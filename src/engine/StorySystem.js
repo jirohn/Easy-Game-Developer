@@ -465,7 +465,7 @@ export class StorySystem {
     switch (a.do) {
       case 'cinematic': return this.playCinematic(a.id);
       case 'dialog': return this.dialog(a);
-      case 'say': return this.say(a.speaker, a.text, a.secs);
+      case 'say': if (a.sound) this.voice(a.sound); return this.say(a.speaker, a.text, a.secs);
       case 'title': return this.title(a.text, a.sub, a.secs);
       case 'toast': g.toast(String(a.text ?? ''), a.secs); return null;
       case 'startQuest': this.startQuest(a.id); return null;
@@ -837,8 +837,17 @@ export class StorySystem {
     return this.sleep(secs).then(() => { if (this._titleId === id) t.style.opacity = '0'; });
   }
 
+  // 🗣 voz de un subtítulo: corta la frase anterior para que no se pisen
+  voice(id) {
+    if (!id) return;
+    const prev = this._voiceP;
+    prev?.then((h) => { try { h?.stop(); } catch { /* ya parada */ } });
+    this._voiceP = Promise.resolve(this.api.sound.play(id, { throttle: 0 })).catch(() => null);
+  }
+
   // api.story.dialog({ speaker, text | lines, options: [{ text, actions }] }) → Promise con el índice elegido
   dialog(o = {}) {
+    if (o.sound) this.voice(o.sound);
     return new Promise((resolve) => {
       if (!this.dom) { resolve(-1); return; }
       const lines = o.lines ? o.lines.slice() : [o.text || ''];
@@ -975,7 +984,7 @@ export class StorySystem {
         });
       }
       case 'say': {
-        if (s.sound) this.api.sound.play(s.sound);
+        if (s.sound) this.voice(s.sound);
         const d = s.duration ?? clamp(1.6 + String(s.text || '').length * 0.055, 2, 9);
         this.say(s.speaker, s.text, d + 0.05);
         const h = s.speaker && this._find(s.speaker);
@@ -986,7 +995,7 @@ export class StorySystem {
       }
       case 'choice': {
         const tk = { done: false, update() { return this.done; }, finish() {} };
-        this.dialog({ speaker: s.speaker, text: s.text, lines: s.lines, options: s.options }).then(() => { tk.done = true; });
+        this.dialog({ speaker: s.speaker, text: s.text, lines: s.lines, options: s.options, sound: s.sound }).then(() => { tk.done = true; });
         return tk;
       }
       case 'title': this.title(s.text, s.sub, dur || 3); return timed(null, dur || 3);

@@ -204,7 +204,7 @@ export class TimelinePlayer {
           break;
         }
         case 'say':
-          for (const k of tr.clips) if (t >= k.start && !this.fired.has(k.id)) { this.fired.add(k.id); if (skip) continue; if (k.sound) S.api.sound.play(k.sound); S.say(k.speaker, k.text, Math.max(0.5, k.end - k.start)); if (k.anim) this._h(k.speaker)?.playOnce?.(k.anim); }
+          for (const k of tr.clips) if (t >= k.start && !this.fired.has(k.id)) { this.fired.add(k.id); if (skip) continue; if (k.sound) (S.voice ? S.voice(k.sound) : S.api.sound.play(k.sound)); S.say(k.speaker, k.text, Math.max(0.5, k.end - k.start)); if (k.anim) this._h(k.speaker)?.playOnce?.(k.anim); }
           break;
         case 'fade': {
           const f = S.dom?.fade; if (!f) break;

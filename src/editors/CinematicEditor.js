@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { el, section, row, button, num, text, check, select, hint, clear, vec3, slider, textarea, help } from '../ui/ui.js';
+import { voiceButtons, voiceSettings, voiceLine, voiceMany, soundOf } from '../ui/VoiceUI.js';
 import { TRACK_TYPES, LIMBS, ATTACH_BONES, IK_MODES, LOOK_MODES, newTrack, newClip, migrateTimeline, pathCurve, pathAt, activeClip, clipU, evalCamera, clipPath, stepsToTimeline, STEP_KINDS, stepLabel } from '../engine/CinematicTimeline.js';
 
 const V = THREE.Vector3;
@@ -382,6 +383,10 @@ export class CinematicEditor {
       button(this.camPreview ? '🎥 Viendo por la cámara' : '🎥 Ver por la cámara', () => { this.camPreview = !this.camPreview; this.apply(); this._toolbar(); }, 'small' + (this.camPreview ? ' active' : '')),
       el('span', { class: 'hint' }, 'Zoom'),
       slider(this.pps, (v) => { this.pps = v; this._tracks(); }, { min: 15, max: 200, step: 5 }),
+      this._sayClips().length ? button('🗣 Voces para todos', async (e) => {
+        const all = !!e?.shiftKey;
+        if (await voiceMany(this.app, this._sayClips(), { all, fit: (c, d) => this._fitClip(c, d) })) { this._tracks(); this._toolbar(); this.renderRight(); }
+      }, 'small', 'Convierte a voz todos los subtítulos que aún no la tienen (Mayús+clic: rehacerlas todas)') : null,
       el('div', { class: 'spacer' }),
       this.storyEd.modeTabs(),
       button('▶ Probar en el juego', () => { this.storyEd.flush(); this.app.play({ cinematic: this.cin.id }); }, 'small primary'));
@@ -434,8 +439,16 @@ export class CinematicEditor {
   _clipEl(tr, c, T, inner) {
     const pps = this.pps, sel = c.id === this.sel.clip;
     const label = tr.type === 'say' ? `${c.speaker ? c.speaker + ': ' : ''}${c.text || ''}` : tr.type === 'anim' ? c.anim : tr.type === 'ik' ? IK_MODES[c.mode] || '' : tr.type === 'actor' ? `${c.anim || ''} · ${c.path?.length || 0} puntos` : tr.type === 'camera' ? `${c.path?.length || 0} puntos · ${LOOK_MODES[c.look?.mode] || ''}` : tr.type === 'event' ? `${c.actions?.length || 0} acciones` : tr.type === 'step' ? stepLabel(c.step) : `→ ${c.to}`;
+    let vb = null;
+    if (tr.type === 'say') {
+      // 🗣 en cada subtítulo: convertirlo a voz (🔊 = ya tiene voz; clic para rehacerla)
+      const has = !!soundOf(this.app, c.sound);
+      vb = el('b', { class: 'clip-voice' + (has ? ' on' : ''), title: has ? 'Tiene voz · clic para rehacerla' : 'Convertir a voz' }, has ? '🔊' : '🗣');
+      vb.addEventListener('pointerdown', (e) => e.stopPropagation());
+      vb.addEventListener('click', async (e) => { e.stopPropagation(); this.sel = { track: tr.id, clip: c.id }; if (await voiceLine(this.app, c, { fit: (dd) => this._fitClip(c, dd) })) { this._tracks(); this.renderRight(); } });
+    }
     const d = el('div', { class: 'cine-clip' + (sel ? ' sel' : ''), title: label, style: { left: c.start * pps + 'px', width: Math.max(8, (c.end - c.start) * pps) + 'px', background: T.color } },
-      el('i', { class: 'h l' }), el('span', {}, label), el('i', { class: 'h r' }));
+      el('i', { class: 'h l' }), vb, el('span', {}, label), el('i', { class: 'h r' }));
     d.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       const edge = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'm';
@@ -457,6 +470,17 @@ export class CinematicEditor {
     });
     return d;
   }
+
+  // si la voz dura más que el subtítulo, se alarga el clip (y la cinemática si hace falta)
+  _fitClip(c, dur) {
+    const need = Math.round((dur + 0.25) * 100) / 100;
+    if (c.end - c.start < need) {
+      c.end = Math.round((c.start + need) * 100) / 100;
+      if (c.end > this.tl.duration) this.tl.duration = Math.ceil(c.end);
+    }
+  }
+
+  _sayClips() { return this.tl.tracks.filter((t) => t.type === 'say').flatMap((t) => t.clips); }
 
   _playhead() {
     if (this.head) this.head.style.left = this.t * this.pps + 'px';
@@ -567,7 +591,10 @@ export class CinematicEditor {
         rows.push(row('Animación', text(c.anim || 'idle', (v) => { c.anim = v; commit('Animación'); })), row('', check(!!c.once, (v) => { c.once = v; commit('Animación'); }, 'Una vez (y vuelve)')));
         break;
       case 'say':
-        rows.push(row('Quién', text(c.speaker || '', (v) => { c.speaker = v; commit('Diálogo'); })), row('Texto', textarea(c.text || '', (v) => { c.text = v; commit('Diálogo'); }, { rows: 3 })), row('Animación', text(c.anim || '', (v) => { c.anim = v || undefined; commit('Diálogo'); })), hint('Se ve el subtítulo lo que dure el clip.'));
+        rows.push(row('Quién', text(c.speaker || '', (v) => { c.speaker = v; commit('Diálogo'); this.renderRight(); })), row('Texto', textarea(c.text || '', (v) => { c.text = v; commit('Diálogo'); this.renderRight(); }, { rows: 3 })), row('Animación', text(c.anim || '', (v) => { c.anim = v || undefined; commit('Diálogo'); })), hint('Se ve el subtítulo lo que dure el clip.'),
+          el('div', { class: 'voice-box' }, el('b', {}, '🗣 Voz'),
+            voiceButtons(this.app, c, { fit: (d) => this._fitClip(c, d), onChange: () => { this._tracks(); this.renderRight(); } }),
+            voiceSettings(this.app, c.speaker || '', { onChange: () => this.renderRight() })));
         break;
       case 'fade':
         rows.push(row('Hasta', slider(c.to ?? 1, (v, d) => { c.to = v; if (d) commit('Fundido'); }, { min: 0, max: 1, step: 0.05 })), row('Color', el('input', { type: 'color', value: c.color || '#000000', onchange: (e) => { c.color = e.target.value; commit('Fundido'); } })), hint('1 = pantalla de ese color, 0 = se ve todo.'));
