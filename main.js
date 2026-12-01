@@ -501,6 +501,13 @@ ipcMain.handle('sound:search', async (_e, { query, opts } = {}) => soundSearch.s
 ipcMain.handle('sound:download', async (_e, url) => soundSearch.download(url));
 ipcMain.handle('model:search', async (_e, { query, opts } = {}) => modelSearch.search(String(query || ''), opts || {}));
 
+// ---------- 🎙 Voces realistas (Gemini / ElevenLabs) desde el proceso principal: sin CORS ----------
+// El protocolo está en src/engine/VoiceCloud.js (módulo ES que también usa la versión web).
+let voiceCloudP = null;
+const voiceCloud = () => (voiceCloudP ||= import('data:text/javascript;base64,' + fs.readFileSync(path.join(__dirname, 'src', 'engine', 'VoiceCloud.js')).toString('base64')));
+ipcMain.handle('voice:tts', async (_e, req) => { try { return await (await voiceCloud()).cloudTTS(fetch, req || {}); } catch (e) { return { error: e.message }; } });
+ipcMain.handle('voice:voices', async (_e, req) => { try { return { voices: await (await voiceCloud()).cloudVoices(fetch, req || {}) }; } catch (e) { return { error: e.message }; } });
+
 // ---------- IA (desde el proceso principal: sin problemas de CORS) ----------
 const ai = require('./ai');
 const aiCache = () => path.join(app.getPath('userData'), 'ia');

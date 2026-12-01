@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld('egd', {
   saveMap: (json, name) => ipcRenderer.invoke('map:save', { json, name }),
   openMap: () => ipcRenderer.invoke('map:open'),
   exportGame: (json, name, assets, branding) => ipcRenderer.invoke('project:export', { json, name, assets, branding }),
+  voiceTTS: (req) => ipcRenderer.invoke('voice:tts', req),
+  voiceList: (req) => ipcRenderer.invoke('voice:voices', req),
   aiChat: (payload) => ipcRenderer.invoke('ai:chat', payload),
   aiModels: (payload) => ipcRenderer.invoke('ai:models', payload),
   aiCatalog: (payload) => ipcRenderer.invoke('ai:catalog', payload || {}),

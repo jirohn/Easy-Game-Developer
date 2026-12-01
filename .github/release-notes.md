@@ -6,6 +6,13 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🎙 **Voces realistas con emociones para los diálogos**: además de la voz básica (Piper, sin internet), ahora cada personaje puede hablar con **Gemini (Google)** —30 voces, tiene nivel gratuito— o con **ElevenLabs** —la más expresiva, con tus propias voces de la cuenta—.
+- 😢 **Emoción en cada subtítulo**: normal, alegre, emocionado, triste, enfadado, asustado, nervioso, susurrando, gritando, cansado, sarcástico, serio, cariñoso, misterioso, riendo, llorando o dolorido.
+- 🗣 **Forma de hablar de cada personaje** (Gemini): p. ej. «hombre mayor, voz ronca, acento andaluz», y acento por defecto (España, Canarias, andaluz, México, Argentina…).
+- 🔑 **«Claves de voz»**: se pegan una vez y se guardan solo en este ordenador (la de Gemini es la misma que la de ⚙ IA). Lo generado queda en el proyecto como audio normal: el juego no necesita internet.
+- «🔁 Rehacer voz (ha cambiado)» también avisa si cambias la emoción o la voz del personaje, y «🗣 Voces para todos» rehace solo lo que ha cambiado.
+
+### Anteriores (v0.1.58)
 - 🏃 **Movimiento a velocidad real aunque el juego vaya a pocos FPS**: antes, por debajo de 20 FPS todo iba a cámara lenta (el jugador parecía muy lento en mapas pesados como un edificio grande). Ahora va a su velocidad real hasta 10 FPS, moviéndose en pasos cortos para no atravesar paredes.
 - ⚙️ **Velocidades del jugador** (🧍 Personajes → Jugador): andando (m/s), corriendo (× andar) y agachado (× andar).
 - 🧎 **Agacharse con Ctrl** (mantener; en el móvil, botón 🧎): más bajo (pasa bajo mesas y conductos), más lento, no se levanta si no cabe de pie y Espacio lo levanta. Nuevas animaciones en 📦 Modelos → 🎬 Animaciones → 🧎 Agachado: quieto, girar, andar adelante, atrás y de lado (se asignan solas por nombre: crouch, sneak…). Condición «Agachado» en las reglas de animación y de sonido.

@@ -206,18 +206,17 @@ const norm = (s) => String(s || '').trim().toLowerCase();
 function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 const FEMALE = /(a|ía|ina|ela|isa|ita|ora|ura)$/i;   // pista para elegir voz por defecto (se puede cambiar)
 
-// Voz de quien habla: la guardada en project.voices o una por defecto distinta para cada nombre
-export function voiceOf(project, speaker) {
+export function speakerHash(speaker) { return hash(norm(speaker) || 'narrador'); }
+// ¿Nombre de mujer? (pista para la voz por defecto; se puede cambiar)
+export function looksFemale(speaker) {
   const k = norm(speaker);
-  const saved = project.voices?.[k];
-  if (saved) return saved;
-  const h = hash(k || 'narrador');
   const first = k.split(/\s+/).find((w) => !/^(doña|don|el|la|los|las|sr\.?|sra\.?)$/i.test(w)) || k;
-  const fem = /^doña|^la |^sra/i.test(k) || FEMALE.test(first);
-  const pool = fem ? ['es-sharvard-f', 'mx-claude'] : ['es-dave', 'es-sharvard-m', 'mx-ald', 'es-carl'];
-  return { voice: pool[h % pool.length], pitch: +(0.92 + ((h >>> 8) % 17) / 100).toFixed(2), speed: 1 };
+  return /^doña|^la |^sra/i.test(k) || FEMALE.test(first);
 }
-export function setVoiceOf(project, speaker, v) {
-  project.voices ??= {};
-  project.voices[norm(speaker)] = { voice: v.voice || DEFAULT_VOICE, pitch: v.pitch ?? 1, speed: v.speed ?? 1 };
+
+// Voz básica (Piper) por defecto para quien habla
+export function piperDefault(speaker) {
+  const h = speakerHash(speaker);
+  const pool = looksFemale(speaker) ? ['es-sharvard-f', 'mx-claude'] : ['es-dave', 'es-sharvard-m', 'mx-ald', 'es-carl'];
+  return { engine: 'piper', voice: pool[h % pool.length], pitch: +(0.92 + ((h >>> 8) % 17) / 100).toFixed(2), speed: 1 };
 }
