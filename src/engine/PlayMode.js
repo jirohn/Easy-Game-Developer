@@ -188,7 +188,14 @@ class EntityHandle {
   _vec(t) { return t?.isVector3 ? t : t?.position?.isVector3 ? t.position : new V(t.x, t.y, t.z); }
 
   distanceTo(t) { return this.position.distanceTo(this._vec(t)); }
-  lookAt(t) { const v = this._vec(t); this.object.rotation.y = Math.atan2(v.x - this.position.x, v.z - this.position.z); }
+  // Giro suave hacia un objetivo: los bots que llaman a lookAt cada fotograma giran
+  // con lerp (y reproducen idle_turn/run_turn) en lugar de dar un salto brusco.
+  lookAt(t, opts = {}) {
+    const v = this._vec(t);
+    const yaw = Math.atan2(v.x - this.position.x, v.z - this.position.z);
+    if (opts.instant) { this.object.rotation.y = yaw; this._wantYaw = null; return; }
+    this._wantYaw = yaw;
+  }
 
   moveTowards(target, speed, dt, onGround = false) {
     const t = this._vec(target);
@@ -1894,12 +1901,51 @@ export class PlayMode {
       if (h.destroyed) continue;
       // en una cinemática, sus micro-códigos no lo mueven (lo lleva la línea de tiempo)
       if (!h._cine) for (const s of h.scripts) s.call('onUpdate', h, dt);
+      this._smoothTurn(h, dt);
       h.animator?.update(dt);
       const model = h.object.userData.model;
       if (h.type === 'pickup' && model) { model.rotation.y += dt * 2; model.position.y = 0.6 + Math.sin(this.time * 3) * 0.12; }
       if (h._flash > 0) { h._flash -= dt; h._setFlash(h._flash > 0); }
     }
     this.handles = this.handles.filter((h) => !h.destroyed);
+  }
+
+  // Giro suave de personajes (bots): rota con lerp hacia where lookAt apuntó y
+  // superpone la animación de giro (idle_turn quieto, run_turn corriendo) al peso justo.
+  _smoothTurn(h, dt) {
+    const A = h.animator;
+    // velocidad horizontal (para saber si está quieto, andando o corriendo)
+    const pos = h.object.position;
+    const hs = Math.hypot(pos.x - (h._px ?? pos.x), pos.z - (h._pz ?? pos.z)) / Math.max(dt, 1e-4);
+    h._speed = THREE.MathUtils.lerp(h._speed ?? 0, hs, 1 - Math.exp(-8 * dt));
+    h._px = pos.x; h._pz = pos.z;
+
+    let turnRate = 0;
+    if (h._wantYaw !== undefined && h._wantYaw !== null) {
+      const cur = h.object.rotation.y;
+      const delta = angDiff(h._wantYaw, cur);
+      const maxStep = (h.turnSpeed ?? 7) * dt;   // rad/s
+      const step = Math.max(-maxStep, Math.min(maxStep, delta));
+      h.object.rotation.y = cur + step;
+      turnRate = step / Math.max(dt, 1e-4);
+      if (Math.abs(delta) < 0.012) h._wantYaw = null;   // ya está mirando
+    }
+    h._turnRate = THREE.MathUtils.lerp(h._turnRate ?? 0, turnRate, 1 - Math.exp(-10 * dt));
+
+    // animación de giro, según la velocidad: quieto → idle_turn, corriendo → run_turn
+    if (!A || !A.setTurn) return;
+    if (A.busy) { A.setTurn(null, 0); return; }
+    const base = A.current || '';
+    const moving = h._speed > 1.3;
+    const running = moving && /run/.test(base);
+    const idleish = !moving || /^idle\d*$/.test(base);
+    let name = null, w = 0;
+    if (Math.abs(h._turnRate) > 0.4) {
+      const dir = h._turnRate > 0 ? 'L' : 'R';
+      if (running) { name = `run_turn_${dir}`; w = Math.min(0.6, Math.max(0, (Math.abs(h._turnRate) - 0.6) / 3)); }
+      else if (idleish) { name = `idle_turn_${dir}`; w = Math.min(1, Math.max(0, (Math.abs(h._turnRate) - 0.4) / 2.4)); }
+    }
+    A.setTurn(name && A.has(name) ? name : null, w);
   }
 
   _updateTouches(dt) {

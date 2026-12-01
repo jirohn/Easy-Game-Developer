@@ -893,6 +893,8 @@ export class MixerAnimator {
     this.state = {};
     this.rulePicks = {};
     this._ruleOn = new Set();
+    // giro suave en el sitio (idle_turn / run_turn) para bots que giran con lookAt
+    this._turn = null;
   }
 
   has(name) { return !!this.clips[name]; }
@@ -1050,8 +1052,29 @@ export class MixerAnimator {
     this.oneShot = { name, back, onDone, t: this.clips[name].duration / speed };
   }
 
+  // Capa de giro en el sitio (idle_turn_L/R, run_turn_L/R): se superpone a la
+  // animación actual sin tocar this.current, para que los bots giren suave al mirar.
+  setTurn(name, weight) {
+    const a = name && this.clips[name] ? this.action(name) : null;
+    if (!a || weight <= 0.001) {
+      if (this._turn) { const prev = this.actions[this._turn.name]; prev?.setEffectiveWeight(0); prev?.stop(); }
+      this._turn = null;
+      return;
+    }
+    this._turn = { name, w: Math.min(1, weight) };
+  }
+
   update(dt) {
     if (this.mix) this._updateMix(dt);
+    else if (this.current && this.actions[this.current]) {
+      // con giro activo, la animación base baja su peso para dejar sitio al giro
+      this.actions[this.current].setEffectiveWeight(this._turn ? 1 - this._turn.w : 1);
+    }
+    if (this._turn) {
+      const a = this.action(this._turn.name);
+      if (!a.isRunning()) { a.reset(); a.setLoop(THREE.LoopRepeat, Infinity); a.clampWhenFinished = false; a.enabled = true; a.setEffectiveWeight(0); a.play(); }
+      a.setEffectiveWeight(this._turn.w);
+    }
     this.mixer.update(dt);
     if (this.oneShot) {
       this.oneShot.t -= dt;
