@@ -6,6 +6,11 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🧩 **Adornos en las Parts**: al añadir una shape (+ Caja, + Cilindro, + Modelo 3D…) a una pieza que ya tiene cuerpo, es un **adorno aparte**: se ve como un objeto separado con su propio material, textura o modelo (marcos de puertas y ventanas, pasamanos, zócalos…), los cutters también lo recortan y **ya no estira el modelo 3D** de la pieza. Se puede cambiar con «Adorno aparte» en cada shape; las cajas que ya habías añadido con el nombre por defecto pasan a ser adornos.
+- 🧱 **Las construcciones con modelo 3D vuelven a chocar**: antes el jugador atravesaba las paredes que usaban un modelo; ahora chocan con la forma real del modelo (con sus huecos de puerta y ventana).
+- 🔥 **Partículas rehechas**: llamas de verdad (imagen de llama con 4 variantes, punta hacia arriba), humo en bocanadas que giran, chispas con destello; el tamaño ahora es en metros reales; color en 3 tonos (inicial, medio y final); aparecen suaves sin saltos; el fuego **ilumina** alrededor con una luz que parpadea. Nueva plantilla **🏕️ Hoguera** (fuego + humo + chispas). Nuevos controles: Imagen, Giro, Color intermedio, Luz, humo y chispas.
+
+### Anteriores (v0.1.42)
 - 🚪 **Colisiones de construcciones arregladas**: las paredes con hueco (puertas, ventanas, cutters) y tus propios modelos de pared chocan con su forma real, no con una caja que tapaba el hueco. Ya se puede entrar por las puertas; las cajas simples siguen chocando como caja (rápido). Las balas también pasan por los huecos.
 - 🎥 **La cámara siempre ve al jugador**: ya no atraviesa paredes finas ni se mete dentro. Las paredes y objetos que se ponen entre la cámara y el jugador se vuelven semitransparentes y vuelven a verse normales al dejar de taparlo (solo el terreno y las cuevas acercan la cámara).
 

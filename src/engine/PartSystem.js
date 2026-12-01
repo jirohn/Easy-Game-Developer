@@ -28,6 +28,16 @@ export const PART_SHAPES = {
   model: 'Modelo 3D',
 };
 
+// ¿Es un adorno? Se ve aparte (con su material, textura o modelo) aunque la pieza use un modelo 3D,
+// y no estira ese modelo. Las shapes añadidas con «+ Caja», «+ Cilindro»… lo son por defecto.
+const DEFAULT_SHAPE_NAMES = new Set(Object.values(PART_SHAPES));
+export function isDecorShape(s) {
+  if (!s || s.cutter) return false;
+  if (s.decor !== undefined) return !!s.decor;
+  const base = String(s.name || '').replace(/( \(copia\))+$/, '');
+  return DEFAULT_SHAPE_NAMES.has(base);
+}
+
 export function newShape(o = {}) {
   return { id: uid('shape'), kind: 'box', name: 'Shape', pos: [0, 0, 0], size: [4, 3, 0.25], rot: [0, 0, 0], color: '', cutter: false, ...o };
 }
@@ -574,7 +584,12 @@ export function buildPartObject(part, { editor = false, showCutters = false, mat
   for (const s of part.shapes || []) {
     if (s.cutter && !showCutters) continue;
     if (onlyCutters && !s.cutter) continue;
-    if (s.kind === 'model' && !s.cutter) { g.add(buildModelShape(s)); continue; }
+    if (s.kind === 'model' && !s.cutter) {
+      const ms = buildModelShape(s);
+      if (isDecorShape(s)) ms.traverse((o) => { o.userData.partDecor = true; });
+      g.add(ms);
+      continue;
+    }
     // los cutters agujerean las cajas/planos al extrudir; el resto de shapes (cilindros, esferas, rampas…)
     // se recortan después con la misma forma del hueco, salvo que la shape diga que no le afectan
     const cuts = !s.cutter && s.noCut !== true && cutters.length > 0;
@@ -602,6 +617,7 @@ export function buildPartObject(part, { editor = false, showCutters = false, mat
     m.receiveShadow = !s.cutter;
     m.userData.solid = !s.cutter;
     m.userData.partShapeId = s.id;
+    if (isDecorShape(s)) m.userData.partDecor = true;   // se ve aparte aunque la pieza tenga modelo 3D
     if (cuts && !usesHoles && !s.mesh) m.userData.partClip = true;   // se recorta con los cutters (ver clipPartModels)
     g.add(m);
   }

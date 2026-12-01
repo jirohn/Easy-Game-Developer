@@ -1,7 +1,7 @@
 // Inspector profesional de partículas, compartido por 🧩 Parts y 🧊 Escena.
 // Todos los controles escriben en el mismo objeto de configuración que lee el
 // emisor, así que los cambios se ven en directo mientras se arrastra un slider.
-import { PARTICLE_PRESETS, PARTICLE_SHAPES, applyPreset, ensureEmitter } from '../engine/ParticleSystem.js';
+import { PARTICLE_PRESETS, PARTICLE_SHAPES, PARTICLE_TEXTURES, applyPreset, ensureEmitter } from '../engine/ParticleSystem.js';
 import { el, section, row, button, hint, text, num, select, check, vec3, color, slider, help } from './ui.js';
 
 const N = (v, d = 2) => Number(v || 0).toFixed(d);
@@ -105,13 +105,26 @@ export function particlePanel(emitters, opts = {}) {
         })()),
         slide('bounce', 'Rebote', { min: 0, max: 1, step: 0.05 }),
         hint('Deja «Suelo (Y)» vacío para que no haya colisión con el suelo.')),
+      details('Aspecto',
+        pick('texture', PARTICLE_TEXTURES, 'Imagen', { continuous: true }),
+        slide('spin', 'Giro', { min: -6, max: 6, step: 0.1 }),
+        hint('Cada partícula usa una de 4 variantes de la imagen, girada al azar. Las llamas se quedan con la punta hacia arriba.')),
       details('Color y opacidad',
         row('Color inicial', color(em.color, (v, done) => { em.color = v; live(em); if (done) changed('Color de partículas'); })),
+        row('', check(!!em.colorMid, (v) => { em.colorMid = v ? (em.colorMid || em.color) : ''; live(em); changed('Color intermedio', true); }, 'Color intermedio')),
+        em.colorMid ? row('Color medio', color(em.colorMid, (v, done) => { em.colorMid = v; live(em); if (done) changed('Color intermedio'); })) : null,
         row('Color final', color(em.colorEnd, (v, done) => { em.colorEnd = v; live(em); if (done) changed('Color final'); })),
         slide('opacity', 'Opacidad inicial', { min: 0, max: 1, step: 0.05 }),
         slide('opacityEnd', 'Opacidad final', { min: 0, max: 1, step: 0.05 }),
         slide('softness', 'Suavidad', { min: 0, max: 1, step: 0.05 }),
-        pick('blending', { additive: 'Aditivo (brillo)', normal: 'Normal' }, 'Mezcla', { continuous: true })));
+        pick('blending', { additive: 'Aditivo (brillo)', normal: 'Normal' }, 'Mezcla', { continuous: true })),
+      details('Luz y extras',
+        toggle('light', 'Ilumina alrededor (parpadea)', { rebuild: true }),
+        em.light ? row('Color de la luz', color(em.lightColor, (v, done) => { em.lightColor = v; live(em); if (done) changed('Color de la luz'); })) : null,
+        em.light ? slide('lightIntensity', 'Intensidad', { min: 0, max: 8, step: 0.1 }) : null,
+        toggle('smoke', 'Con humo encima', { rebuild: true }),
+        toggle('embers', 'Con chispas (brasas)', { rebuild: true }),
+        hint('La luz hace que el fuego ilumine el suelo y las paredes de alrededor. Úsala con moderación: muchas luces a la vez gastan.')));
 
     wrap.append(card);
   }

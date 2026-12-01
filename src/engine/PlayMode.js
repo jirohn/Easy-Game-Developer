@@ -1420,12 +1420,12 @@ export class PlayMode {
           // cajas simples: caja (rápida); paredes con huecos, modelos propios y formas raras: sus triángulos
           let exact = false;
           o.traverse((m) => {
-            if (!(m.isMesh && m.userData.solid && solidMesh(m, o))) return;
+            if (!(m.isMesh && m.userData.solid !== false && !m.userData.particleHelper && solidMesh(m, o))) return;   // también el modelo 3D que sustituye a la forma
             if (boxLikeMesh(m)) h._boxes.push(visibleBox(m));
             else exact = true;
           });
           if (exact) {
-            const mc = new MeshCollider(o, (m) => !!m.userData.solid && !boxLikeMesh(m));
+            const mc = new MeshCollider(o, (m) => m.userData.solid !== false && !m.userData.particleHelper && !boxLikeMesh(m));
             if (mc.count) h._buildMesh = mc;
           }
         }

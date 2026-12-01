@@ -60,7 +60,7 @@ export function modelSection(app, { own, inherited, inheritedLabel, set, setAll,
       inherited ? button(`Quitar a todos los ${inheritedLabel}`, () => setAll(null), 'small danger') : null));
     if (!active) s.append(hint(`Puedes cambiar el modelo solo de este elemento o de todos los ${inheritedLabel} a la vez.`));
   }
-  s.append(hint('La forma original queda invisible y sigue sirviendo para las colisiones y la construcción.'));
+  s.append(hint('La forma original queda invisible y sigue sirviendo para las colisiones y la construcción. En las Parts, las shapes marcadas como «Adorno aparte» (marcos, pasamanos, modelos extra…) se siguen viendo y no estiran el modelo.'));
   return s;
 }
 

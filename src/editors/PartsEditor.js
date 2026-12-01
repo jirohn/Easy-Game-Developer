@@ -8,7 +8,7 @@ import { AssetStore } from '../engine/AssetStore.js';
 import {
   PART_SHAPES, newPart, newShape, newEmitter, defaultParts, newVariant,
   ensureProjectParts, syncBuildCatalog, buildPartObject, createPartEmitters,
-  applyPartModelToObject, applyPreset, resolvePart, pickVariant, shapeGeometry,
+  applyPartModelToObject, applyPreset, resolvePart, pickVariant, shapeGeometry, isDecorShape,
   splitPart,
 } from '../engine/PartSystem.js';
 import { bakeMesh, selectFaceRegion, extrudeMeshFace } from '../engine/ShapeEdit.js';
@@ -718,6 +718,10 @@ export class PartsEditor {
       s.texture ? row('Repetir textura', num(s.repeat || 1, (v) => { s.repeat = Math.max(0.05, v); this.changed('Repetir textura'); }, { step: 0.25, min: 0.05, max: 50 })) : null,
       row('Rugosidad', slider(s.roughness ?? 0.82, (v, done) => { s.roughness = v; if (done) this.changed('Rugosidad del shape'); }, { min: 0, max: 1, step: 0.01 })),
       row('Metal', slider(s.metalness ?? ((s.material || p.material) === 'metal' ? 0.35 : 0.03), (v, done) => { s.metalness = v; if (done) this.changed('Metal del shape'); }, { min: 0, max: 1, step: 0.01 })),
+      row('', check(isDecorShape(s), (v) => { s.decor = v; this.changed(v ? 'Shape de adorno' : 'Shape del cuerpo'); }, 'Adorno aparte (marco, pasamanos…)')),
+      hint(isDecorShape(s)
+        ? 'Adorno: se ve como un objeto aparte con su propio material, textura o modelo, aunque la pieza use un modelo 3D, y no lo estira.'
+        : 'Cuerpo: si la pieza usa un modelo 3D, el modelo sustituye a esta shape y se ajusta a su tamaño.'),
       row('', check(s.noCut !== true, (v) => { if (v) delete s.noCut; else s.noCut = true; this.changed(v ? 'Le afectan los cutters' : 'No le afectan los cutters'); }, 'Le afectan los cutters (huecos de puertas/ventanas)')),
       hint('Con «+ Caja», «+ Cilindro»… añades shapes para decorar la pieza: un pasamanos, un marco, un zócalo… Cada una puede tener su propio material y textura.'));
   }
@@ -727,6 +731,7 @@ export class PartsEditor {
     const def = PART_SHAPES[kind] ? kind : 'box';
     const s = newShape({
       kind: def, name: PART_SHAPES[def], cutter: false,
+      decor: this.shapes.some((x) => !x.cutter),   // si ya hay cuerpo, lo nuevo es un adorno que se ve aparte
       pos: [0, 1.5, 0],
       size: def === 'model' ? [4, 3, 0.25] : def === 'cylinder' ? [1, 3, 1] : [2, 2, 0.5],
       model: def === 'model' ? { fit: 'size' } : null,

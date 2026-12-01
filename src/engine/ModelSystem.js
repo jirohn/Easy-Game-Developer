@@ -12,7 +12,7 @@ import { TGALoader } from 'three/addons/loaders/TGALoader.js';
 import { unzipSync } from 'three/addons/libs/fflate.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Emitter, uid, DEG } from './utils.js';
-import { visibleBox } from './MeshCollider.js';
+import { visibleBox, solidMesh } from './MeshCollider.js';
 import { setupCompressedGLTF, limitTextures } from './ModelCompression.js';
 import { getGraphics } from './Graphics.js';
 
@@ -1256,9 +1256,17 @@ export function applyModelOverride(obj, ov, defaults = {}) {
   const data = ov?.modelId && ModelCache.get(ov.modelId);
   if (!data) return null;
   obj.updateMatrixWorld(true);
-  const ref = visibleBox(obj);
-  if (ref.isEmpty()) ref.set(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5));
-  obj.traverse((o) => { if (o.isMesh || o.isInstancedMesh) { o.visible = false; o.castShadow = false; o.userData.hiddenByModel = true; } });
+  // los adornos de una Part (marcos, pasamanos, modelos extra…) se ven aparte y no estiran el modelo
+  const decor = (o) => { for (let q = o; q && q !== obj; q = q.parent) if (q.userData.partDecor) return true; return false; };
+  const ref = new THREE.Box3(), _b = new THREE.Box3();
+  obj.traverse((o) => {
+    if (!o.isMesh || decor(o) || !solidMesh(o, obj)) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    ref.union(_b.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
+  });
+  if (ref.isEmpty()) ref.copy(visibleBox(obj));
+  if (ref.isEmpty() || ref.getSize(new THREE.Vector3()).lengthSq() < 1e-8) ref.set(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5));
+  obj.traverse((o) => { if ((o.isMesh || o.isInstancedMesh) && !decor(o)) { o.visible = false; o.castShadow = false; o.userData.hiddenByModel = true; } });
   const rig = instantiateModel(data);
   const holder = new THREE.Group();
   holder.name = 'Modelo';
