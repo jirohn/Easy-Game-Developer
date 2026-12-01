@@ -2,13 +2,56 @@
 import { AudioEngine, BUILTIN_SOUNDS, SOUND_EVENTS, defaultAudio } from '../engine/AudioSystem.js';
 import { AssetStore } from '../engine/AssetStore.js';
 import { uid } from '../engine/utils.js';
-import { el, section, row, button, select, slider, text, clear, hint, help } from '../ui/ui.js';
+import { el, section, row, button, select, slider, text, clear, hint, help, check } from '../ui/ui.js';
 import { withLoading } from '../ui/Loading.js';
+import { SFX_PRESETS, MUSIC_STYLES, sfxPreset, cleanSfx, renderSfx, composeSong, renderSong, encodeWav, SFX_AI_PROMPT, MUSIC_AI_PROMPT } from '../engine/SoundGen.js';
+import { aiChat, aiConfigured, extractJSON } from '../engine/AIService.js';
+import { openAISettings } from '../ui/AIDialog.js';
+import { makeEntry, saveEntry } from '../engine/Gallery.js';
+
+// Búsqueda en Openverse (sonidos y música con licencia libre, sin cuenta). En la app de escritorio va por el
+// proceso principal; en el navegador / Android se pide directamente.
+const OV_LIC = { cc0: 'CC0 (dominio público)', pdm: 'Dominio público', by: 'CC BY (cita al autor)', 'by-sa': 'CC BY-SA (cita al autor)', 'by-nc': 'CC BY-NC (no comercial)', 'by-nd': 'CC BY-ND', 'by-nc-sa': 'CC BY-NC-SA (no comercial)', 'by-nc-nd': 'CC BY-NC-ND (no comercial)' };
+async function searchSounds(query, opts) {
+  if (window.egd?.searchSounds) return window.egd.searchSounds(query, opts);
+  const u = new URL('https://api.openverse.org/v1/audio/');
+  u.searchParams.set('q', query); u.searchParams.set('page_size', '20'); u.searchParams.set('page', String(opts.page || 1)); u.searchParams.set('mature', 'false');
+  if (opts.kind === 'sfx') u.searchParams.set('category', 'sound_effect');
+  if (opts.kind === 'music') u.searchParams.set('category', 'music');
+  if (opts.commercial) u.searchParams.set('license_type', 'commercial');
+  const res = await fetch(u);
+  if (!res.ok) throw new Error('El buscador respondió ' + res.status);
+  const j = await res.json();
+  return {
+    total: j.result_count || 0, pages: j.page_count || 1,
+    results: (j.results || []).map((r) => {
+      const alts = [{ url: r.url, filetype: r.filetype }, ...(r.alt_files || [])].filter((a) => a?.url);
+      const best = alts.find((a) => ['mp3', 'ogg'].includes(String(a.filetype || '').toLowerCase())) || alts[0] || {};
+      const lic = String(r.license || '').toLowerCase();
+      return { id: r.id, title: r.title || 'Sin título', creator: r.creator || '', license: lic, licenseName: OV_LIC[lic] || 'CC ' + lic.toUpperCase(), licenseUrl: r.license_url || '', commercial: !/nc/.test(lic), attribution: r.attribution || '', url: best.url || r.url, filetype: String(best.filetype || '').toLowerCase(), duration: r.duration ? r.duration / 1000 : 0, source: r.source || r.provider || '', landing: r.foreign_landing_url || '' };
+    }),
+  };
+}
+async function downloadSound(url) {
+  if (window.egd?.downloadSound) { const r = await window.egd.downloadSound(url); return { buf: r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength), ext: r.ext }; }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('No se pudo descargar (' + res.status + ')');
+  const ext = (new URL(url).pathname.split('.').pop() || 'mp3').toLowerCase();
+  return { buf: await res.arrayBuffer(), ext: ['mp3', 'ogg', 'wav', 'flac', 'm4a'].includes(ext) ? ext : 'mp3' };
+}
+const fmtDur = (s) => (s >= 60 ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : s.toFixed(1) + ' s');
 
 const fmt = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB');
 
 export class AudioEditor {
-  constructor(app) { this.app = app; this.scene = null; this.playing = null; }
+  constructor(app) {
+    this.app = app; this.scene = null; this.playing = null;
+    this.view = 'library';          // library | search | generate
+    this.search = { q: '', kind: 'sfx', commercial: true, page: 1, results: [], total: 0, pages: 1, busy: false, error: '' };
+    this.cache = new Map();         // url → { buf, ext } (lo ya escuchado no se vuelve a bajar)
+    this.generated = [];            // sonidos generados aún sin guardar
+    this.genDesc = ''; this.musicDesc = ''; this.musicStyle = 'adventure'; this.musicBars = 16;
+  }
 
   get project() { return this.app.project; }
   get audio() { return (this.project.audio ??= defaultAudio()); }
@@ -56,6 +99,8 @@ export class AudioEditor {
   }
 
   stop() {
+    try { this._src?.stop(); } catch { /* ya parado */ }
+    this._src = null;
     this._engine?.stopMusic(0.2);
     if (this.playing) { this.playing = null; if (this.active) this.renderCenter(); }
   }
@@ -93,13 +138,35 @@ export class AudioEditor {
       button('⬆ Importar música o sonidos', () => this.input.click(), 'primary block'),
       hint('Formatos: MP3, OGG, WAV o M4A. Los de más de 12 s se marcan como música (puedes cambiarlo).'),
       hint('Los sonidos y músicas «integrados» los genera el propio motor: son originales y libres de uso (CC0), también en juegos comerciales.')));
-    L.append(section('Música y sonidos libres en internet', help("**Música y sonidos libres en internet**\nSección de configuración: Música y sonidos libres en internet.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/audio-musica-y-sonidos-libres-en-internet.gif"),
-      el('ul', { class: 'hint', style: { paddingLeft: '18px', margin: '4px 0' } },
-        el('li', {}, 'OpenGameArt.org (filtra por licencia CC0)'),
-        el('li', {}, 'Kenney.nl → Audio (CC0)'),
-        el('li', {}, 'Freesound.org (revisa la licencia de cada sonido)'),
-        el('li', {}, 'Pixabay → Música / Efectos')),
-      hint('Revisa siempre la licencia y, si lo pide, cita al autor en tu juego.')));
+    // ---- buscador de sonidos y música gratis ----
+    const S = this.search;
+    const q = el('input', { type: 'search', placeholder: 'lluvia, explosión, puerta, piano triste…', value: S.q });
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { S.q = q.value; S.page = 1; this.runSearch(); } });
+    L.append(section('🔎 Buscar sonidos y música gratis', help("**Buscador de sonidos y música gratis**\nBusca entre cientos de miles de sonidos y canciones con licencia libre (Freesound, Jamendo, Wikimedia… a través de Openverse). No hace falta cuenta.\n\n**Cómo usarlo**\n1. Escribe qué buscas (mejor en inglés: *rain*, *explosion*, *door creak*… aunque en español también encuentra).\n2. Pulsa ▶ para escucharlo.\n3. «Añadir» lo guarda en tu proyecto **y en la galería global**, con su autor y licencia.\n\n**Licencias**\nCon «Solo uso comercial» activado solo salen sonidos que puedes usar en un juego que vendas. Algunos piden que cites al autor (CC BY): el autor queda guardado en el sonido."),
+      q,
+      row('Tipo', select({ sfx: '🔊 Efectos de sonido', music: '🎼 Música', all: 'Todo' }, S.kind, (v) => { S.kind = v; })),
+      row('', check(S.commercial, (v) => { S.commercial = v; }, 'Solo los que se pueden usar en juegos comerciales')),
+      button('🔎 Buscar', () => { S.q = q.value; S.page = 1; this.runSearch(); }, 'primary block'),
+      hint('Lo que añadas se guarda también en la galería global (🎵 Sonidos), para usarlo en otros proyectos.')));
+    // ---- generador ----
+    const desc = el('textarea', { rows: 2, placeholder: 'Describe el efecto: «disparo de pistola láser con eco», «moneda brillante»…' });
+    desc.value = this.genDesc;
+    desc.addEventListener('input', () => { this.genDesc = desc.value; });
+    const mdesc = el('textarea', { rows: 2, placeholder: 'Describe la música: «tema tranquilo de pueblo con flauta», «persecución tensa»…' });
+    mdesc.value = this.musicDesc;
+    mdesc.addEventListener('input', () => { this.musicDesc = mdesc.value; });
+    L.append(section('✨ Generar sonidos y música', help("**Generador de sonidos y música**\nCrea efectos y canciones nuevos al momento. Todo se sintetiza en tu ordenador: es gratis, sin conexión y el resultado es tuyo (libre de derechos).\n\n**Sin IA**\nPulsa un botón (Salto, Moneda, Láser…) o un estilo de música: cada vez sale una variante distinta.\n\n**Con IA**\nDescribe lo que quieres y pulsa «✨ Con IA». La IA que tengas configurada en EGD diseña la receta del sonido o la partitura y EGD la sintetiza. Sirve cualquier proveedor, también los gratuitos o una IA local (Ollama).\n\n**Guardar**\nEscucha el resultado y pulsa «Añadir»: se guarda en el proyecto y en la galería global."),
+      el('div', { class: 'hint', style: { margin: '2px 0' } }, 'Efectos (cada clic, una variante nueva):'),
+      el('div', { class: 'grid-buttons' }, Object.entries(SFX_PRESETS).map(([k, v]) => button(v.name, () => this.genSfx(k), 'small'))),
+      desc,
+      button('✨ Efecto con IA', () => this.genSfxAI(desc.value), 'block'),
+      el('div', { class: 'hint', style: { margin: '8px 0 2px' } }, 'Música en bucle:'),
+      row('Estilo', select(Object.entries(MUSIC_STYLES).map(([k, v]) => [k, v.name]), this.musicStyle, (v) => { this.musicStyle = v; })),
+      row('Compases', select([[8, '8 (corta)'], [16, '16'], [32, '32 (larga)']], this.musicBars, (v) => { this.musicBars = +v; })),
+      button('🎲 Componer música', () => this.genMusic(), 'block'),
+      mdesc,
+      button('✨ Música con IA', () => this.genMusicAI(mdesc.value), 'block'),
+      hint(aiConfigured() ? 'Usa la IA que tienes configurada en EGD.' : 'Para «Con IA», configura antes una IA en ⚙ (vale una gratuita o una local). Los botones sin IA funcionan siempre.')));
     L.append(section('Desde los micro-códigos', help("**Desde los micro-códigos**\nSección de configuración: Desde los micro-códigos.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/audio-desde-los-micro-codigos.gif"),
       el('pre', { class: 'api-doc', style: { whiteSpace: 'pre-wrap', margin: 0 } },
         "api.music.play('Batalla')\napi.music.stop(2)\napi.sound.play('Moneda')\nself.playSound('Golpe')")));
@@ -108,7 +175,12 @@ export class AudioEditor {
   renderCenter() {
     const C = clear(this.app.center);
     this.statusEl = el('span', { class: 'hint', style: { margin: 0 } });
-    C.append(el('div', { class: 'code-toolbar' }, el('strong', {}, '🎵 Biblioteca de audio'), el('div', { class: 'spacer' }), this.statusEl, button('■ Parar', () => this.stop(), 'small')));
+    const tab = (id, label) => button(label, () => { this.view = id; this.renderCenter(); }, 'small' + (this.view === id ? ' active' : ''));
+    C.append(el('div', { class: 'code-toolbar' },
+      tab('library', '🎵 Biblioteca'), tab('search', `🔎 Buscar${this.search.results.length ? ' (' + this.search.results.length + ')' : ''}`), tab('generate', `✨ Generados${this.generated.length ? ' (' + this.generated.length + ')' : ''}`),
+      el('div', { class: 'spacer' }), this.statusEl, button('■ Parar', () => this.stop(), 'small')));
+    if (this.view === 'search') return this.renderSearch(C);
+    if (this.view === 'generate') return this.renderGenerated(C);
     const wrap = el('div', { class: 'audio-lib' });
     for (const kind of ['music', 'sfx']) {
       const items = this.all().filter((s) => s.kind === kind);
@@ -121,12 +193,204 @@ export class AudioEditor {
           button(this.playing === s.id ? '■' : '▶', () => this.preview(s), 'small play-btn'),
           el('div', { class: 'audio-info' },
             el('b', {}, s.name),
-            el('span', {}, imported ? `Importado · ${fmt(this.project.assets[s.assetId]?.size || 0)}${s.duration ? ' · ' + s.duration.toFixed(1) + ' s' : ''}` : 'Integrado · libre (CC0)'),
+            el('span', {}, imported ? `${s.credit ? '🌐 ' + (s.licenseName || 'Libre') : s.generated ? '✨ Generado' : 'Importado'} · ${fmt(this.project.assets[s.assetId]?.size || 0)}${s.duration ? ' · ' + s.duration.toFixed(1) + ' s' : ''}` : 'Integrado · libre (CC0)'),
+            s.credit ? el('span', { class: 'hint', style: { margin: 0, fontSize: '11px' }, title: s.credit }, '© ' + s.credit.slice(0, 70)) : null,
             isGame || isMenu ? el('span', { class: 'tag star' }, isGame ? '♪ Juego' : '♪ Menú') : null),
           kind === 'music' ? button('Usar en el juego', () => { this.audio.music = s.id; this.app.commit('Música del juego'); this.renderPanels(); }, 'small') : null,
           imported ? button('✕', () => this.remove(s), 'small danger', 'Borrar') : null));
       }
       wrap.append(grid);
+    }
+    C.append(wrap);
+  }
+
+
+  // ---------- Búsqueda ----------
+  async runSearch() {
+    const S = this.search;
+    if (!S.q.trim()) { this.app.toast('Escribe qué sonido buscas'); return; }
+    S.busy = true; S.error = ''; this.view = 'search'; this.renderCenter();
+    try {
+      const r = await searchSounds(S.q.trim(), { kind: S.kind, page: S.page, commercial: S.commercial });
+      S.results = r.results; S.total = r.total; S.pages = r.pages || 1;
+    } catch (e) {
+      S.results = []; S.error = /failed to fetch|network/i.test(e.message) ? 'No hay conexión con el buscador. Revisa tu conexión a internet.' : String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    }
+    S.busy = false;
+    this.renderCenter();
+  }
+
+  async getRemote(r) {
+    if (!this.cache.has(r.url)) this.cache.set(r.url, downloadSound(r.url).catch((e) => { this.cache.delete(r.url); throw e; }));
+    return this.cache.get(r.url);
+  }
+
+  // escucha un audio (ArrayBuffer o canales ya sintetizados) sin guardarlo
+  async playBuffer(key, src) {
+    const eng = this.engine();
+    if (this.playing === key) { this.stop(); return; }
+    this.stop();
+    this.playing = key; this.renderCenter();
+    try {
+      let ab;
+      if (src.channels) {
+        ab = eng.ctx.createBuffer(src.channels.length, src.channels[0].length, 44100);
+        src.channels.forEach((c, i) => ab.copyToChannel(c, i));
+      } else ab = await eng.ctx.decodeAudioData(src.buf.slice(0));
+      if (this.playing !== key) return;
+      const n = eng.ctx.createBufferSource(); n.buffer = ab;
+      const g = eng.ctx.createGain(); g.gain.value = 0.9;
+      n.connect(g).connect(eng.ctx.destination);
+      n.onended = () => { if (this.playing === key) { this.playing = null; this._src = null; this.renderCenter(); } };
+      n.start(); this._src = n;
+    } catch (e) {
+      this.playing = null; this.renderCenter();
+      this.app.toast('No se pudo reproducir: ' + (e.message || e));
+    }
+  }
+
+  renderSearch(C) {
+    const S = this.search, wrap = el('div', { class: 'audio-lib' });
+    if (S.busy) wrap.append(el('p', { class: 'hint' }, `Buscando «${S.q}»…`));
+    else if (S.error) wrap.append(el('p', { class: 'hint', style: { color: '#ff8a7a' } }, S.error));
+    else if (!S.results.length) wrap.append(el('p', { class: 'hint' }, S.q ? `No hay resultados para «${S.q}». Prueba con otras palabras (en inglés suele encontrar más: «rain», «door», «sword»…).` : 'Escribe a la izquierda qué sonido o música buscas.'));
+    else {
+      wrap.append(el('h3', {}, `${S.total.toLocaleString('es')} resultados para «${S.q}» · página ${S.page} de ${S.pages}`));
+      const grid = el('div', { class: 'audio-grid' });
+      for (const r of S.results) {
+        const key = 'ov:' + r.id, added = (this.project.sounds || []).some((x) => x.remoteId === r.id);
+        grid.append(el('div', { class: 'audio-card' + (this.playing === key ? ' playing' : '') },
+          button(this.playing === key ? '■' : '▶', async () => {
+            if (this.playing === key) return this.stop();
+            this.status('Descargando para escuchar…');
+            try { const d = await this.getRemote(r); this.status(''); await this.playBuffer(key, d); } catch (e) { this.status(''); this.app.toast('No se pudo descargar: ' + (e.message || e)); }
+          }, 'small play-btn'),
+          el('div', { class: 'audio-info' },
+            el('b', { title: r.title }, r.title.slice(0, 60)),
+            el('span', {}, `${r.creator ? r.creator + ' · ' : ''}${r.duration ? fmtDur(r.duration) + ' · ' : ''}${r.source}`),
+            el('span', { class: 'tag' + (r.commercial ? '' : ' warn'), title: r.licenseUrl }, r.licenseName)),
+          added ? el('span', { class: 'tag star' }, '✓ Añadido') : button('⬇ Añadir', () => this.addRemote(r), 'small primary', 'Guardar en el proyecto y en la galería global')));
+      }
+      wrap.append(grid);
+      wrap.append(el('div', { class: 'btn-row', style: { marginTop: '10px' } },
+        S.page > 1 ? button('← Anteriores', () => { S.page--; this.runSearch(); }, 'small') : null,
+        S.page < S.pages ? button('Más resultados →', () => { S.page++; this.runSearch(); }, 'small') : null));
+      wrap.append(el('p', { class: 'hint' }, 'Resultados de Openverse (Freesound, Jamendo, Wikimedia…). Si la licencia es CC BY, cita al autor en los créditos de tu juego: queda guardado en cada sonido.'));
+    }
+    C.append(wrap);
+  }
+
+  // Guarda un audio en el proyecto y en la galería global
+  async saveSound({ name, kind, buf, ext, extra = {} }) {
+    this.project.sounds ??= [];
+    const assetId = uid('ast');
+    await AssetStore.put(assetId, buf);
+    const clean = String(name || 'Sonido').replace(/[\\/:*?"<>|]/g, '').slice(0, 60).trim() || 'Sonido';
+    this.project.assets[assetId] = { name: clean + '.' + ext, ext, size: buf.byteLength };
+    let duration = 0;
+    try { duration = (await this.engine().ctx.decodeAudioData(buf.slice(0))).duration; } catch { /* formato no soportado */ }
+    const snd = { id: uid('snd'), name: clean, kind: kind || (duration > 12 ? 'music' : 'sfx'), assetId, ext, volume: 1, duration, ...extra };
+    this.project.sounds.push(snd);
+    this.app.commit('Añadir sonido');
+    try {
+      const entry = makeEntry(this.project, 'sound', snd);
+      await saveEntry(entry, (id) => AssetStore.get(id, this.project.assets?.[id]), null, true);
+    } catch (e) { console.warn('Galería', e); }
+    return snd;
+  }
+
+  async addRemote(r) {
+    try {
+      this.status('Descargando…');
+      const d = await this.getRemote(r);
+      const kind = this.search.kind === 'music' ? 'music' : this.search.kind === 'sfx' ? 'sfx' : null;
+      await this.saveSound({
+        name: r.title, kind, buf: d.buf, ext: d.ext,
+        extra: { remoteId: r.id, credit: r.attribution || `«${r.title}» de ${r.creator || 'autor desconocido'} (${r.licenseName})`, license: r.license, licenseName: r.licenseName, licenseUrl: r.licenseUrl, sourceUrl: r.landing, creator: r.creator },
+      });
+      this.status('');
+      this.app.toast(`«${r.title.slice(0, 40)}» añadido al proyecto y a la galería`);
+      this.renderPanels();
+    } catch (e) { this.status(''); this.app.toast('No se pudo añadir: ' + (e.message || e)); }
+  }
+
+  // ---------- Generador ----------
+  pushGenerated(g) {
+    this.generated.unshift(g);
+    this.generated = this.generated.slice(0, 24);
+    this.view = 'generate';
+    this.renderCenter();
+    this.playBuffer('gen:' + g.id, g);
+  }
+
+  genSfx(kind) {
+    const recipe = sfxPreset(kind);
+    const ch = renderSfx(recipe);
+    const n = this.generated.filter((x) => x.preset === kind).length + 1;
+    this.pushGenerated({ id: uid('gen'), name: (SFX_PRESETS[kind]?.name || 'Efecto').replace(/^\S+\s/, '') + ' ' + n, kind: 'sfx', preset: kind, recipe, channels: [ch] });
+  }
+
+  genMusic(recipe = null, name = null) {
+    const song = recipe || composeSong(this.musicStyle, { bars: this.musicBars });
+    this.status('Componiendo…');
+    setTimeout(() => {
+      const ch = renderSong(song);
+      this.status('');
+      const st = MUSIC_STYLES[this.musicStyle];
+      this.pushGenerated({ id: uid('gen'), name: name || ((st?.name || 'Música').replace(/^\S+\s/, '') + ' ' + (this.generated.filter((x) => x.kind === 'music').length + 1)), kind: 'music', recipe: song, channels: ch });
+    }, 30);
+  }
+
+  async askAI(system, user, label) {
+    if (!aiConfigured()) { this.app.toast('Configura primero una IA (⚙): vale una gratuita o una local'); openAISettings({ onSave: () => this.renderLeft() }); return null; }
+    this.status(label);
+    try { return extractJSON(await aiChat(system, user, { maxTokens: 6000 })); }
+    catch (e) { this.app.toast('La IA no pudo: ' + (e.message || e)); return null; }
+    finally { this.status(''); }
+  }
+
+  async genSfxAI(desc) {
+    desc = String(desc || '').trim();
+    if (!desc) { this.app.toast('Describe el efecto que quieres'); return; }
+    const j = await this.askAI(SFX_AI_PROMPT, desc, 'La IA está diseñando el sonido…');
+    if (!j) return;
+    const recipe = cleanSfx(j);
+    this.pushGenerated({ id: uid('gen'), name: String(j.name || desc).slice(0, 40), kind: 'sfx', recipe, channels: [renderSfx(recipe)], ai: desc });
+  }
+
+  async genMusicAI(desc) {
+    desc = String(desc || '').trim();
+    if (!desc) { this.app.toast('Describe la música que quieres'); return; }
+    const j = await this.askAI(MUSIC_AI_PROMPT, desc + `\\n(${this.musicBars} compases)`, 'La IA está componiendo…');
+    if (!j) return;
+    this.genMusic(j, String(j.name || desc).slice(0, 40));
+  }
+
+  renderGenerated(C) {
+    const wrap = el('div', { class: 'audio-lib' });
+    if (!this.generated.length) wrap.append(el('p', { class: 'hint' }, 'Pulsa un efecto o «Componer música» a la izquierda. Cada clic genera una variante nueva; escúchalas y añade las que te gusten.'));
+    else {
+      wrap.append(el('h3', {}, '✨ Generados (aún sin guardar)'));
+      const grid = el('div', { class: 'audio-grid' });
+      for (const g of this.generated) {
+        const key = 'gen:' + g.id, secs = g.channels[0].length / 44100;
+        const name = el('input', { type: 'text', value: g.name, style: { width: '100%' } });
+        name.addEventListener('change', () => { g.name = name.value; });
+        grid.append(el('div', { class: 'audio-card' + (this.playing === key ? ' playing' : '') },
+          button(this.playing === key ? '■' : '▶', () => this.playBuffer(key, g), 'small play-btn'),
+          el('div', { class: 'audio-info' }, name,
+            el('span', {}, `${g.kind === 'music' ? '🎼 Música en bucle' : '🔊 Efecto'} · ${fmtDur(secs)}${g.ai ? ' · ✨ IA' : ''}`)),
+          g.saved ? el('span', { class: 'tag star' }, '✓ Añadido') : button('⬇ Añadir', async () => {
+            const buf = encodeWav(g.channels);
+            await this.saveSound({ name: g.name, kind: g.kind, buf, ext: 'wav', extra: { generated: true, recipe: g.recipe } });
+            g.saved = true;
+            this.app.toast(`«${g.name}» añadido al proyecto y a la galería`);
+            this.renderPanels();
+          }, 'small primary', 'Guardar en el proyecto y en la galería global'),
+          g.preset ? button('🎲', () => this.genSfx(g.preset), 'small', 'Otra variante') : null));
+      }
+      wrap.append(grid);
+      wrap.append(el('p', { class: 'hint' }, 'Los sonidos generados son tuyos: libres de derechos, también para juegos comerciales.'));
     }
     C.append(wrap);
   }

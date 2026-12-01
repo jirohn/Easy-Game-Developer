@@ -6,6 +6,10 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🔎 **Buscador de sonidos y música gratis** (🎵 Audio): busca entre cientos de miles de efectos y canciones con licencia libre (Freesound, Jamendo, Wikimedia… a través de Openverse, sin cuenta). Escucha con ▶ y pulsa «Añadir»: se guarda en el proyecto **y en la galería global**, con su autor y licencia. Opción «Solo los que se pueden usar en juegos comerciales».
+- ✨ **Generador de sonidos y música**: botones de efectos (salto, moneda, láser, disparo, explosión, golpe, power-up, clic, daño, paso, magia, puerta), cada clic una variante nueva; y compositor de música en bucle por estilos (tranquila, aventura, tensión, batalla, misterio, chiptune, terror). **Con IA**: describe el sonido o la música y la IA que tengas configurada (vale una gratuita o local) diseña la receta; EGD la sintetiza en tu ordenador, gratis y sin conexión. Lo generado es tuyo y se guarda también en la galería global.
+
+### Anteriores (v0.1.47)
 - ⏳ **Pantalla de carga de verdad**: se queda hasta que el juego está listo (personajes y modelos cargados, mundo construido y texturas y materiales preparados en la tarjeta gráfica), así ya no se ve el mundo 3D congelado o a medias. Muestra qué está cargando («Cargando personajes y modelos 3/7…», «Construyendo el mundo…», «Preparando los gráficos…») y sale también al reiniciar o volver al menú.
   - Configurable en 🖼️ Interfaz → App: imagen de fondo a pantalla completa, logo, título, color de la barra, texto de carga, mostrar o no qué se carga y **consejos** (uno por línea, sale uno al azar).
 

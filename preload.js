@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld('egd', {
   saveAsset: (payload) => ipcRenderer.invoke('asset:saveAs', payload),
   saveAssets: (files) => ipcRenderer.invoke('asset:saveMany', files),
   searchModels: (query, opts) => ipcRenderer.invoke('model:search', { query, opts }),
+  searchSounds: (query, opts) => ipcRenderer.invoke('sound:search', { query, opts }),
+  downloadSound: (url) => ipcRenderer.invoke('sound:download', url),
   saveMap: (json, name) => ipcRenderer.invoke('map:save', { json, name }),
   openMap: () => ipcRenderer.invoke('map:open'),
   exportGame: (json, name, assets, branding) => ipcRenderer.invoke('project:export', { json, name, assets, branding }),

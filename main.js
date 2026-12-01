@@ -496,6 +496,9 @@ ipcMain.handle('asset:saveMany', async (_e, files = []) => {
 
 // ---------- Buscar modelos gratis en varias webs (y traer sus miniaturas) ----------
 const modelSearch = require('./model-search');
+const soundSearch = require('./sound-search');
+ipcMain.handle('sound:search', async (_e, { query, opts } = {}) => soundSearch.search(String(query || ''), opts || {}));
+ipcMain.handle('sound:download', async (_e, url) => soundSearch.download(url));
 ipcMain.handle('model:search', async (_e, { query, opts } = {}) => modelSearch.search(String(query || ''), opts || {}));
 
 // ---------- IA (desde el proceso principal: sin problemas de CORS) ----------

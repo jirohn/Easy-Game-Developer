@@ -1,6 +1,6 @@
 {
   "name": "easy-game-developer",
-  "version": "0.1.47",
+  "version": "0.1.48",
   "description": "Easy Game Developer - motor de juegos 3D con terrenos modulares (Electron + three.js)",
   "main": "main.js",
   "scripts": {
@@ -33,6 +33,7 @@
       "exporter.js",
       "github.js",
       "model-search.js",
+      "sound-search.js",
       "package.json",
       "src/**/*",
       "maps/**/*",
