@@ -6,6 +6,10 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🎼 **Nuevo sonido de la presentación**: un acorde suave que sube de tono en dos escalones con un soplo de aire, se asienta con un destello leve y se apaga despacio (sobrio y moderno, sin «aviso de megafonía»).
+- ✨ **El logo NIR entra al ritmo del sonido**: gira y sube en los mismos dos tramos que el tono, llega con un destello justo cuando el acorde alcanza su nota y se queda quieto mientras el sonido se apaga.
+
+### Anteriores (v0.1.53)
 - 🧱 **Más paredes semitransparentes alrededor del jugador**: además de la que lo tapa, se aclaran (menos) las piezas a menos de 1 m de ella y las que están muy cerca de la línea entre la cámara y el jugador, a su misma altura. Antes solo se aclaraban las pegadas justo a la que tapaba.
 - 🎼 **Nuevo sonido de la presentación (logo NIR)**: en vez del arpegio tipo «aviso de megafonía», un acorde amplio que florece en estéreo, un soplo de aire que crece hacia el logo y, al asentarse, un golpe grave suave con una única campana de cristal y una cola de reverb larga.
 

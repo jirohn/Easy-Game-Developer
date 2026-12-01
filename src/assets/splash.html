@@ -15,15 +15,16 @@
     .art-ver { position:absolute; left:10.6%; top:69.2%; width:27.6%; height:23.5%; display:flex; align-items:center; justify-content:center; border-radius:14px; background:rgba(8,11,18,.9); box-shadow:0 0 22px 12px rgba(8,11,18,.85); line-height:1; font-family:'Segoe UI',system-ui,sans-serif; font-weight:800; font-size:clamp(14px,3.3vw,46px); letter-spacing:.04em; background-clip:padding-box; z-index:1; pointer-events:none; }
     .art-ver span { background:linear-gradient(180deg,#fff2d6 0%,#f0cf98 55%,#c9965a 100%); -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 2px 0 rgba(0,0,0,.65)); }
     .nir-wrap { position:absolute; right:14px; bottom:12px; height:68px; width:auto; z-index:2; opacity:0; transform: scale(.85) rotate(-720deg); transform-origin:center center; filter: drop-shadow(0 2px 8px rgba(0,0,0,.55)); pointer-events:auto; cursor:default; }
-    .nir-wrap.enter { animation: nir-enter 900ms cubic-bezier(.22,.9,.25,1) 100ms forwards; }
+    .nir-wrap.enter { animation: nir-enter 1600ms linear 0ms forwards; }
     .nir-wrap .nir-logo { height:68px; width:auto; max-width:none; display:block; aspect-ratio:auto; object-fit:contain; }
+    /* sigue al sonido: sube en dos escalones (0–0,75 s y 0,85–1,2 s), destello al asentarse (1,2 s) y quieto */
     @keyframes nir-enter {
-      0%   { opacity:0; transform: scale(.8) rotate(-720deg); filter: drop-shadow(0 0 0 rgba(232,180,94,0)) brightness(.8); }
-      12%  { opacity:1; transform: scale(.95) rotate(-500deg); filter: drop-shadow(0 0 16px rgba(232,180,94,.45)) brightness(1.05); }
-      40%  { opacity:1; transform: scale(1)    rotate(-160deg); filter: drop-shadow(0 0 14px rgba(232,180,94,.3)) brightness(1.03); }
-      62%  { opacity:1; transform: scale(1.06) rotate(14deg);   filter: drop-shadow(0 0 12px rgba(232,180,94,.3)) brightness(1.04); }
-      78%  { opacity:1; transform: scale(.97)  rotate(-6deg);   filter: drop-shadow(0 0 8px rgba(232,180,94,.18)) brightness(1.01); }
-      100% { opacity:1; transform: scale(1)    rotate(0deg);    filter: drop-shadow(0 2px 8px rgba(0,0,0,.55)) brightness(1); }
+      0%     { opacity:0; transform: translateY(10px) scale(.7)  rotate(-200deg); filter: drop-shadow(0 0 0 rgba(232,180,94,0)) brightness(.75); animation-timing-function: cubic-bezier(.3,.6,.4,1); }
+      46.9%  { opacity:.85; transform: translateY(4px) scale(.88) rotate(-40deg); filter: drop-shadow(0 0 8px rgba(232,180,94,.25)) brightness(.95); animation-timing-function: linear; }
+      53.1%  { opacity:.9;  transform: translateY(3px) scale(.89) rotate(-34deg); filter: drop-shadow(0 0 9px rgba(232,180,94,.28)) brightness(.97); animation-timing-function: cubic-bezier(.35,.7,.4,1); }
+      75%    { opacity:1;   transform: translateY(0)   scale(1.05) rotate(3deg);  filter: drop-shadow(0 0 18px rgba(255,214,140,.7)) brightness(1.12); animation-timing-function: ease-out; }
+      87%    { opacity:1;   transform: translateY(0)   scale(.99) rotate(-1deg);  filter: drop-shadow(0 0 10px rgba(232,180,94,.3)) brightness(1.03); }
+      100%   { opacity:1;   transform: translateY(0)   scale(1)   rotate(0deg);   filter: drop-shadow(0 2px 8px rgba(0,0,0,.55)) brightness(1); }
     }
     .panel { flex:1 1 auto; min-height:0; background:linear-gradient(180deg, rgba(23,26,33,.98), rgba(23,26,33,1)); border-top:1px solid var(--line); padding:14px 16px; display:flex; flex-direction:column; gap:12px; opacity:0; transform:translateY(-10px); transition:opacity .35s ease, transform .35s cubic-bezier(.2,.9,.2,1); -webkit-app-region: no-drag; }
     .panel.open { opacity:1; transform:translateY(0); }
@@ -178,7 +179,7 @@
     if (window.egd?.launcher?.onOpen) window.egd.launcher.onOpen(openPanel);
     else setTimeout(openPanel, 1200);
 
-    // NIR logo: animación elegante + sonido de presentación envolvente (acorde que florece y campana)
+    // NIR logo: animación sincronizada con el sonido de presentación (acorde que sube de tono)
     function makeImpulse(ctx, seconds, decay) {
       const rate = ctx.sampleRate;
       const len = Math.floor(rate * seconds);
@@ -201,6 +202,10 @@
       return buf;
     }
 
+    // Sonido de presentación «minimal ascendente»: un acorde suave (La mayor con 9ª) que sube de tono en dos
+    // escalones mientras se abre su brillo, con un soplo de aire que acompaña la subida; al llegar (1,2 s) se
+    // asienta con un destello muy leve y se apaga despacio. El logo NIR sigue exactamente esos tiempos.
+    const RISE1 = 0.75, RISE2_START = 0.85, LAND = 1.2;
     function playGbChime() {
       try {
         const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -208,161 +213,76 @@
         const ctx = new Ctx();
         if (ctx.state === 'suspended') ctx.resume().catch(() => {});
         const now = ctx.currentTime + 0.03;
-        const END = 6.4;
+        const END = 4.2;
 
-        // compresor suave: pega y da cuerpo sin recortar
         const comp = ctx.createDynamicsCompressor();
-        comp.threshold.value = -22; comp.knee.value = 28; comp.ratio.value = 3.5;
-        comp.attack.value = 0.012; comp.release.value = 0.35;
+        comp.threshold.value = -20; comp.knee.value = 24; comp.ratio.value = 3;
         comp.connect(ctx.destination);
-
-        // mezcla general con envolvente suave
-        const mix = ctx.createGain();
-        mix.gain.setValueAtTime(0.0001, now);
-        mix.gain.exponentialRampToValueAtTime(0.45, now + 0.18);
-        mix.gain.setValueAtTime(0.45, now + 4.0);
-        mix.gain.exponentialRampToValueAtTime(0.0001, now + END);
-
-        // camino seco con filtro cálido (redondea y quita el filo)
-        const dryLP = ctx.createBiquadFilter(); dryLP.type = 'lowpass'; dryLP.frequency.value = 3600; dryLP.Q.value = 0.4;
-        mix.connect(dryLP); dryLP.connect(comp);
-
-        // reverb estéreo oscura y larga (sensación de espacio)
-        const pre = ctx.createDelay(0.1); pre.delayTime.value = 0.05;
-        const convolver = ctx.createConvolver();
-        convolver.buffer = makeImpulse(ctx, 5.0, 2.4);
-        const wet = ctx.createGain(); wet.gain.value = 0.58;
-        mix.connect(pre); pre.connect(convolver); convolver.connect(wet); wet.connect(comp);
-
-        // eco suave: una sola repetición oscura
-        const echoD = ctx.createDelay(2.0); echoD.delayTime.value = 0.46;
-        const echoLP = ctx.createBiquadFilter(); echoLP.type = 'lowpass'; echoLP.frequency.value = 1300; echoLP.Q.value = 0.5;
-        const echoG = ctx.createGain(); echoG.gain.value = 0.13;
-        mix.connect(echoD); echoD.connect(echoLP); echoLP.connect(echoG); echoG.connect(comp);
-
-        // helpers
+        const mix = ctx.createGain(); mix.gain.value = 2.6;
+        mix.connect(comp);
+        // reverb suave (espacio, sin «sala de aeropuerto»)
+        const conv = ctx.createConvolver(); conv.buffer = makeImpulse(ctx, 3.5, 2.8);
+        const wet = ctx.createGain(); wet.gain.value = 0.35;
+        mix.connect(conv); conv.connect(wet); wet.connect(comp);
         const pan = (v) => { const p = ctx.createStereoPanner(); p.pan.value = v; return p; };
-        function tone(freq, t, dur, gain, o = {}) {
-          const g = ctx.createGain();
-          g.gain.setValueAtTime(0.0001, now + t);
-          g.gain.exponentialRampToValueAtTime(gain, now + t + (o.atk ?? 0.04));
-          g.gain.exponentialRampToValueAtTime(0.0001, now + t + dur);
-          let node = g;
-          if (o.pan != null) { const p = pan(o.pan); g.connect(p); node = p; }
-          node.connect(mix);
-          const add = (type, f, detune, amp) => {
-            const osc = ctx.createOscillator();
-            osc.type = type;
-            osc.frequency.setValueAtTime(f, now + t);
-            if (detune) osc.detune.setValueAtTime(detune, now + t);
-            const og = ctx.createGain(); og.gain.value = amp;
-            osc.connect(og); og.connect(g);
-            osc.start(now + t); osc.stop(now + t + dur + 0.05);
-          };
-          add(o.type || 'sine', freq, o.detune || 0, 1);
-          if (o.warm) { add('sine', freq, -3, 0.4); add('sine', freq, 4, 0.4); }
-          if (o.body) add('triangle', freq, o.bodyDetune || 0, o.body);
-          return g;
-        }
+        const semi = (n) => Math.pow(2, n / 12);
 
-        // Sonido de presentación: un acorde amplio que «florece» (Re mayor 9, voces desafinadas en estéreo y un
-        // filtro que se abre poco a poco), un soplo de aire que crece hacia el logo y, al llegar, un golpe grave
-        // suave con una única campana de cristal. Nada de arpegios tipo «aviso de megafonía».
-        const HIT = 1.55;                       // momento en que el logo se asienta
+        // ---- acorde que sube de tono en dos escalones ----
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.6;
+        lp.frequency.setValueAtTime(420, now);
+        lp.frequency.linearRampToValueAtTime(1300, now + RISE1);
+        lp.frequency.setValueAtTime(1300, now + RISE2_START);
+        lp.frequency.linearRampToValueAtTime(2600, now + LAND);
+        lp.frequency.linearRampToValueAtTime(800, now + END - 0.4);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.22, now + 0.5);
+        g.gain.linearRampToValueAtTime(0.3, now + LAND);
+        g.gain.setValueAtTime(0.3, now + LAND + 0.5);
+        g.gain.linearRampToValueAtTime(0.0001, now + END);
+        lp.connect(g); g.connect(mix);
+        // La3 Do#4 Mi4 Sol#4 Si4: empieza una 5ª justa por debajo, sube 5 semitonos, respira y sube los 2 últimos
+        [220.0, 277.18, 329.63, 415.3, 493.88].forEach((f, i) => [-6, 6].forEach((c) => {
+          const o = ctx.createOscillator(); o.type = 'triangle';
+          o.frequency.setValueAtTime(f * semi(-7), now);
+          o.frequency.exponentialRampToValueAtTime(f * semi(-2), now + RISE1);
+          o.frequency.setValueAtTime(f * semi(-2), now + RISE2_START);
+          o.frequency.exponentialRampToValueAtTime(f, now + LAND);
+          o.detune.value = c;
+          const og = ctx.createGain(); og.gain.value = 0.11;
+          const pp = pan((i - 2) * 0.25 + c / 30);
+          o.connect(og); og.connect(pp); pp.connect(lp);
+          o.start(now); o.stop(now + END + 0.1);
+        }));
 
-        // ---- soplo de aire que crece (como un platillo al revés) ----
-        const airLen = Math.floor(ctx.sampleRate * (HIT + 0.1));
-        const airBuf = ctx.createBuffer(2, airLen, ctx.sampleRate);
-        for (let c = 0; c < 2; c++) { const d = airBuf.getChannelData(c); for (let i = 0; i < airLen; i++) d[i] = Math.random() * 2 - 1; }
-        const air = ctx.createBufferSource(); air.buffer = airBuf;
-        const airHP = ctx.createBiquadFilter(); airHP.type = 'highpass'; airHP.frequency.value = 1800;
-        const airBP = ctx.createBiquadFilter(); airBP.type = 'bandpass'; airBP.Q.value = 0.6;
-        airBP.frequency.setValueAtTime(2500, now); airBP.frequency.exponentialRampToValueAtTime(9000, now + HIT);
-        const airG = ctx.createGain();
-        airG.gain.setValueAtTime(0.0001, now);
-        airG.gain.linearRampToValueAtTime(0.04, now + 0.8);
-        airG.gain.linearRampToValueAtTime(0.12, now + HIT - 0.05);
-        airG.gain.exponentialRampToValueAtTime(0.0001, now + HIT + 0.08);
-        air.connect(airHP); airHP.connect(airBP); airBP.connect(airG); airG.connect(mix);
-        air.start(now); air.stop(now + HIT + 0.12);
+        // ---- aire que acompaña la subida ----
+        const len = Math.floor(ctx.sampleRate * 3);
+        const nb = ctx.createBuffer(2, len, ctx.sampleRate);
+        for (let c = 0; c < 2; c++) { const d = nb.getChannelData(c); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; }
+        const air = ctx.createBufferSource(); air.buffer = nb;
+        const hp = ctx.createBiquadFilter(); hp.type = 'highpass';
+        hp.frequency.setValueAtTime(2500, now); hp.frequency.exponentialRampToValueAtTime(7000, now + LAND);
+        const ag = ctx.createGain();
+        ag.gain.setValueAtTime(0.0001, now);
+        ag.gain.linearRampToValueAtTime(0.035, now + LAND - 0.05);
+        ag.gain.linearRampToValueAtTime(0.008, now + LAND + 0.3);
+        ag.gain.linearRampToValueAtTime(0.0001, now + 2.6);
+        air.connect(hp); hp.connect(ag); ag.connect(mix);
+        air.start(now); air.stop(now + 3);
 
-        // ---- acorde que florece (pad ancho) ----
-        const padLP = ctx.createBiquadFilter(); padLP.type = 'lowpass'; padLP.Q.value = 0.7;
-        padLP.frequency.setValueAtTime(480, now);
-        padLP.frequency.exponentialRampToValueAtTime(2600, now + HIT + 0.4);
-        padLP.frequency.exponentialRampToValueAtTime(900, now + END);
-        const padG = ctx.createGain();
-        padG.gain.setValueAtTime(0.0001, now);
-        padG.gain.linearRampToValueAtTime(0.07, now + 0.7);            // se oye desde el principio y crece
-        padG.gain.linearRampToValueAtTime(0.16, now + HIT + 0.25);
-        padG.gain.setValueAtTime(0.16, now + 3.2);
-        padG.gain.exponentialRampToValueAtTime(0.0001, now + END);
-        padLP.connect(padG); padG.connect(mix);
-        // Re mayor 9 abierto: Re2 La2 Fa#3 Do#4 Mi4 La4
-        const chord = [73.42, 110.0, 185.0, 277.18, 329.63, 440.0];
-        chord.forEach((f, i) => {
-          const spread = (i / (chord.length - 1)) * 1.6 - 0.8;     // de izquierda a derecha
-          [-7, 0, 7].forEach((cents, k) => {
-            const o = ctx.createOscillator();
-            o.type = i < 2 ? 'triangle' : 'sawtooth';
-            o.frequency.setValueAtTime(f, now);
-            o.detune.setValueAtTime(cents + (Math.random() - 0.5) * 3, now);
-            const g = ctx.createGain(); g.gain.value = (i < 2 ? 0.22 : 0.09) / (k === 1 ? 1 : 1.4);
-            const pp = pan(Math.max(-1, Math.min(1, spread + (k - 1) * 0.25)));
-            o.connect(g); g.connect(pp); pp.connect(padLP);
-            o.start(now); o.stop(now + END + 0.1);
-          });
-        });
-        // respiración lenta del pad (vibra un poco el volumen)
-        const padLFO = ctx.createOscillator(); padLFO.frequency.value = 0.35;
-        const padLFOd = ctx.createGain(); padLFOd.gain.value = 0.025;
-        padLFO.connect(padLFOd); padLFOd.connect(padG.gain); padLFO.start(now); padLFO.stop(now + END);
-
-        // ---- golpe grave suave al asentarse el logo ----
-        const boom = ctx.createOscillator(); boom.type = 'sine';
-        boom.frequency.setValueAtTime(90, now + HIT); boom.frequency.exponentialRampToValueAtTime(38, now + HIT + 0.9);
-        const boomG = ctx.createGain();
-        boomG.gain.setValueAtTime(0.0001, now + HIT - 0.01);
-        boomG.gain.exponentialRampToValueAtTime(0.42, now + HIT + 0.04);
-        boomG.gain.exponentialRampToValueAtTime(0.0001, now + HIT + 2.2);
-        boom.connect(boomG); boomG.connect(mix);
-        boom.start(now + HIT - 0.02); boom.stop(now + HIT + 2.3);
-
-        // ---- una sola campana de cristal (FM suave, parciales que se apagan a distinto ritmo) ----
-        function bell(f, t, amp, p) {
-          const car = ctx.createOscillator(); car.type = 'sine'; car.frequency.value = f;
-          const mod = ctx.createOscillator(); mod.type = 'sine'; mod.frequency.value = f * 3.5;
-          const idx = ctx.createGain();
-          idx.gain.setValueAtTime(f * 1.6, now + t); idx.gain.exponentialRampToValueAtTime(f * 0.02, now + t + 1.8);
-          mod.connect(idx); idx.connect(car.frequency);
-          const g = ctx.createGain();
-          g.gain.setValueAtTime(0.0001, now + t);
-          g.gain.exponentialRampToValueAtTime(amp, now + t + 0.008);
-          g.gain.exponentialRampToValueAtTime(0.0001, now + t + 4.2);
+        // ---- destello leve al llegar (cuando el logo se asienta) ----
+        [[1760, -0.3, 0.035], [2637.02, 0.3, 0.02]].forEach(([f, p, a]) => {
+          const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+          const sg = ctx.createGain();
+          sg.gain.setValueAtTime(0.0001, now + LAND);
+          sg.gain.linearRampToValueAtTime(a, now + LAND + 0.02);
+          sg.gain.exponentialRampToValueAtTime(0.0001, now + LAND + 2.2);
           const pp = pan(p);
-          car.connect(g); g.connect(pp); pp.connect(mix);
-          car.start(now + t); mod.start(now + t); car.stop(now + t + 4.3); mod.stop(now + t + 4.3);
-        }
-        bell(880.0, HIT, 0.12, -0.15);           // La5
-        bell(1318.5, HIT + 0.02, 0.05, 0.25);    // Mi6, muy suave: da brillo sin hacer melodía
-
-        // ---- brillo etéreo que se queda flotando ----
-        const shimG = ctx.createGain();
-        shimG.gain.setValueAtTime(0.0001, now + HIT);
-        shimG.gain.exponentialRampToValueAtTime(0.035, now + HIT + 0.9);
-        shimG.gain.exponentialRampToValueAtTime(0.0001, now + END);
-        shimG.connect(mix);
-        [[1760, -0.6], [2217.46, 0.6], [2637.02, 0]].forEach(([f, p], k) => {
-          const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.detune.value = (k - 1) * 4;
-          const tr = ctx.createGain(); tr.gain.value = 0.6;
-          const lfo = ctx.createOscillator(); lfo.frequency.value = 3.1 + k * 0.7;
-          const lfoD = ctx.createGain(); lfoD.gain.value = 0.35; lfo.connect(lfoD); lfoD.connect(tr.gain);
-          const pp = pan(p);
-          o.connect(tr); tr.connect(pp); pp.connect(shimG);
-          o.start(now + HIT); lfo.start(now + HIT); o.stop(now + END); lfo.stop(now + END);
+          o.connect(sg); sg.connect(pp); pp.connect(mix);
+          o.start(now + LAND); o.stop(now + LAND + 2.3);
         });
 
-        setTimeout(() => { try { ctx.close(); } catch {} }, 7600);
+        setTimeout(() => { try { ctx.close(); } catch {} }, (END + 1.5) * 1000);
       } catch (e) {}
     }
 
@@ -370,8 +290,8 @@
       const nir = document.getElementById('nir-wrap');
       if (!nir || nir.classList.contains('enter')) return;
       nir.classList.add('enter');
-      // suena justo cuando el logo empieza a girar (la animación arranca a los 100 ms)
-      setTimeout(playGbChime, 110);
+      // el sonido y la animación empiezan a la vez (el sonido lleva 30 ms de margen interno)
+      playGbChime();
     }
 
     window.addEventListener('load', () => {
