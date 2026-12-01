@@ -8,6 +8,7 @@ export const RULE_CONDS = [
   ['health', 'Vida (health)'],
   ['moving', 'En movimiento'],
   ['running', 'Corriendo'],
+  ['crouching', 'Agachado'],
   ['onGround', 'En el suelo'],
   ['swimming', 'En el agua'],
   ['armed', 'Con arma en la mano'],

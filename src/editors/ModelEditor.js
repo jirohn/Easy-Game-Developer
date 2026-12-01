@@ -269,14 +269,14 @@ export function animationsSection(app, m, data, h) {
 const fmtSize = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB');
 
 // Etiqueta 3D del medidor de referencia (un cartel que siempre mira a la cámara).
-function refLabel(text, big = false) {
+function refLabel(text, big = false, color = null) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 64;
   const g = c.getContext('2d');
   g.fillStyle = 'rgba(8,12,20,.78)'; g.fillRect(0, 0, c.width, c.height);
   g.font = `bold ${big ? 32 : 27}px sans-serif`;
   g.textAlign = 'left'; g.textBaseline = 'middle';
-  g.fillStyle = big ? '#ffe082' : '#9ee9ff';
+  g.fillStyle = color || (big ? '#ffe082' : '#9ee9ff');
   g.fillText(text, 10, 34);
   const tex = new THREE.CanvasTexture(c);
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
@@ -333,6 +333,36 @@ export class ModelEditor {
       const mode = { KeyW: 'translate', KeyE: 'rotate', KeyR: 'scale' }[e.code];
       if (mode) { this.setGizmo(mode); e.preventDefault(); }
     });
+    // 🧗 bolitas del gizmo de alturas (enganche / agachado): se arrastran arriba y abajo
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!this.active || e.button !== 0 || !this.ledgeGizmo) return;
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(this.app.engine.pointer(e), this.camera);
+      const hit = ray.intersectObjects(this.ledgeGizmo.userData.handles, false)[0];
+      if (!hit) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      const key = hit.object.userData.ledgeKey, m = this.model;
+      const n = this.camera.getWorldDirection(new THREE.Vector3()).setY(0);
+      if (n.lengthSq() < 1e-6) n.set(0, 0, 1);
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n.normalize(), hit.point);
+      const wasOrbit = this.orbit.enabled;
+      this.orbit.enabled = false;
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* nada */ }
+      const mv = (ev) => {
+        const r = new THREE.Raycaster();
+        r.setFromCamera(this.app.engine.pointer(ev), this.camera);
+        const pt = r.ray.intersectPlane(plane, new THREE.Vector3());
+        if (!pt) return;
+        this.setLedgeValue(m, key, pt.y, false);
+      };
+      const up = () => {
+        canvas.removeEventListener('pointermove', mv); canvas.removeEventListener('pointerup', up); canvas.removeEventListener('pointercancel', up);
+        this.orbit.enabled = wasOrbit && this.active;
+        this.app.commit(key === 'crouch' ? 'Altura agachado' : 'Altura de enganche');
+        this.renderRight();
+      };
+      canvas.addEventListener('pointermove', mv); canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+    }, { capture: true });
     // clic sobre el shape de prueba lo selecciona para enganchar el gizmo
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.active || e.button !== 0 || !this.testShape || this.tc?.dragging) return;
@@ -979,6 +1009,84 @@ export class ModelEditor {
     this.refs = null;
   }
 
+  // ---------- 🧗 Alturas del jugador: desde / hasta dónde se engancha al saltar y altura agachado ----------
+  ledgeValues(m) {
+    const H = this.data?.height || Number(m.height) || 1.8;
+    return { H, min: m.ledge?.min ?? 0.9, max: m.ledge?.max ?? Math.round(H * 1.3 * 100) / 100, crouch: m.crouchHeight ?? Math.round(H * 0.62 * 100) / 100 };
+  }
+
+  setLedgeValue(m, key, y, commit = true) {
+    const v = this.ledgeValues(m);
+    y = Math.round(Math.max(0.1, Math.min(v.H * 3, y)) * 100) / 100;
+    if (key === 'crouch') m.crouchHeight = Math.min(v.H, Math.max(0.3, y));
+    else {
+      const L = { min: v.min, max: v.max };
+      L[key] = y;
+      if (key === 'min') L.min = Math.min(L.min, L.max - 0.1); else L.max = Math.max(L.max, L.min + 0.1);
+      m.ledge = L;
+    }
+    this.buildLedgeGizmo();
+    if (commit) this.app.commit(key === 'crouch' ? 'Altura agachado' : 'Altura de enganche');
+  }
+
+  clearLedgeGizmo() {
+    const g = this.ledgeGizmo;
+    if (!g) return;
+    g.parent?.remove(g);
+    g.traverse((o) => { if (o.isSprite) o.material.map?.dispose(); o.geometry?.dispose?.(); o.material?.dispose?.(); });
+    this.ledgeGizmo = null;
+  }
+
+  buildLedgeGizmo() {
+    this.clearLedgeGizmo();
+    const m = this.model;
+    if (this.showLedge === false || !m || m.kind !== 'character' || !this.rig || this.modeling || this.inspectorTab !== 'main') return;
+    const v = this.ledgeValues(m);
+    const g = new THREE.Group();
+    g.name = 'Alturas del jugador';
+    g.userData.handles = [];
+    const R = Math.max(0.45, v.H * 0.3);
+    const level = (key, y, color, text) => {
+      const c = new THREE.Color(color);
+      const grp = new THREE.Group();
+      grp.position.y = y;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(R - 0.025, R, 64), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthTest: false }));
+      const fill = new THREE.Mesh(new THREE.CircleGeometry(R - 0.025, 64), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, transparent: true, opacity: 0.1, depthWrite: false }));
+      ring.rotation.x = fill.rotation.x = -Math.PI / 2;
+      ring.renderOrder = 997;
+      const handle = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.05, v.H * 0.035), 16, 12), new THREE.MeshBasicMaterial({ color: c, depthTest: false }));
+      handle.position.set(R, 0, 0);
+      handle.renderOrder = 999;
+      handle.userData.ledgeKey = key;
+      g.userData.handles.push(handle);
+      const lab = refLabel(text, false, color);
+      lab.scale.multiplyScalar(1.5);
+      lab.position.set(-R - 0.42, 0.02, 0);
+      grp.add(fill, ring, handle, lab);
+      g.add(grp);
+    };
+    // zona en la que se engancha: entre las dos alturas
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(R, R, Math.max(0.01, v.max - v.min), 48, 1, true), new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.035, side: THREE.DoubleSide, depthWrite: false }));
+    band.position.y = (v.min + v.max) / 2;
+    g.add(band);
+    level('min', v.min, '#7dff9a', `🧗 desde ${v.min.toFixed(2)} m`);
+    level('max', v.max, '#ffb84d', `🧗 hasta ${v.max.toFixed(2)} m`);
+    level('crouch', v.crouch, '#6fb7ff', `🧎 agachado ${v.crouch.toFixed(2)} m`);
+    this.scene.add(g);
+    this.ledgeGizmo = g;
+  }
+
+  ledgeSection(m) {
+    const v = this.ledgeValues(m);
+    return section('🧗 Salto, enganche y agachado', help("**Salto, enganche y agachado**\nSi este modelo es el del jugador:\n\n- **Se engancha desde / hasta**: al saltar delante de un muro, un bordillo o una roca, se agarra y trepa si el borde está entre estas dos alturas (medidas desde los pies). Más alto = llega a bordes más altos.\n- **Altura agachado**: lo que mide agachado (con **Ctrl**). Así puede pasar por debajo de mesas o conductos.\n\nEn la vista 3D se ven como discos de colores: **arrastra las bolitas** arriba o abajo para cambiarlas.\n\nAnimaciones de agachado: pestaña 🎬 Animaciones → 🧎 Agachado."),
+      row('', check(this.showLedge !== false, (x) => { this.showLedge = x; this.buildLedgeGizmo(); }, '👁 Ver las alturas en la vista 3D')),
+      row('🧗 Se engancha desde (m)', num(v.min, (x) => this.setLedgeValue(m, 'min', x), { step: 0.05, min: 0.1 })),
+      row('🧗 Hasta (m)', num(v.max, (x) => this.setLedgeValue(m, 'max', x), { step: 0.05, min: 0.2 })),
+      row('🧎 Altura agachado (m)', num(v.crouch, (x) => this.setLedgeValue(m, 'crouch', x), { step: 0.05, min: 0.3 })),
+      hint(`Mide ${v.H.toFixed(2)} m de pie. Arrastra las bolitas 🟢 🟠 🔵 en la vista para cambiarlas.`),
+      el('div', { class: 'btn-row' }, button('↺ Valores por defecto', () => { delete m.ledge; delete m.crouchHeight; this.app.commit('Alturas por defecto'); this.renderRight(); }, 'small')));
+  }
+
   buildReferences() {
     this.clearReferences();
     if (!this.showRefs || !this.rig?.root) return;
@@ -1104,6 +1212,7 @@ export class ModelEditor {
 
   renderRight() {
     const R = clear(this.app.right);
+    queueMicrotask(() => this.buildLedgeGizmo());   // discos de alturas (solo en la pestaña 📝 Modelo de un personaje)
     if (this.modeling) { R.append(this.modeler.section()); return; }
     const m = this.model;
     if (!m) { R.append(section('Modelo', help("**Modelo**\nPanel de propiedades del modelo seleccionado.\n\n**Qué puedes hacer**\n- Ver información del modelo.\n- Acceder a ajustes de escala, materiales, física, animaciones y uso.\n\n**Consejo**\nSi importas un modelo nuevo, revisa primero escala y orientación antes de configurar animaciones.", "assets/hints/model-inspector.gif"), hint('Selecciona o importa un modelo.'))); return; }
@@ -1147,6 +1256,7 @@ export class ModelEditor {
           button('📦 Exportar .egdo', () => this.exportEgdoFile(m), '', 'Objeto EGD: el modelo con sus telas, animaciones y ajustes en un solo archivo para llevarlo a otro proyecto'),
           button('🧍 Exportar para Mixamo', () => this.exportForMixamo(m), '', 'ZIP con el modelo (OBJ + texturas) en pose de reposo: súbelo a mixamo.com para ponerle huesos y animarlo'),
           button('Borrar', () => this.deleteModel(), 'danger'))),
+        m.kind === 'character' ? this.ledgeSection(m) : null,
         this.optimizeSection(m, meta));
     } else if (tab === 'scale') {
       R.append(this.scaleSection(m, data));

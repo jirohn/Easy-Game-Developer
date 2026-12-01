@@ -6,6 +6,13 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🏃 **Movimiento a velocidad real aunque el juego vaya a pocos FPS**: antes, por debajo de 20 FPS todo iba a cámara lenta (el jugador parecía muy lento en mapas pesados como un edificio grande). Ahora va a su velocidad real hasta 10 FPS, moviéndose en pasos cortos para no atravesar paredes.
+- ⚙️ **Velocidades del jugador** (🧍 Personajes → Jugador): andando (m/s), corriendo (× andar) y agachado (× andar).
+- 🧎 **Agacharse con Ctrl** (mantener; en el móvil, botón 🧎): más bajo (pasa bajo mesas y conductos), más lento, no se levanta si no cabe de pie y Espacio lo levanta. Nuevas animaciones en 📦 Modelos → 🎬 Animaciones → 🧎 Agachado: quieto, girar, andar adelante, atrás y de lado (se asignan solas por nombre: crouch, sneak…). Condición «Agachado» en las reglas de animación y de sonido.
+- 🧗 **Altura de enganche al saltar, por modelo y con gizmo**: en 📦 Modelos → 📝 Modelo (personajes), «Se engancha desde / hasta» y «Altura agachado». En la vista 3D salen como discos de colores con bolitas que se arrastran arriba y abajo.
+- Ctrl en el juego ya no dispara atajos del editor (Ctrl+S, Ctrl+K…).
+
+### Anteriores (v0.1.57)
 - 🩹 **Arreglado: el editor no arrancaba** («Cannot set properties of null (setting 'onclick')») si la última vez el panel de abajo mostraba la Historia, la Galería u otra cosa en vez de la Consola.
 
 ### Anteriores (v0.1.56)

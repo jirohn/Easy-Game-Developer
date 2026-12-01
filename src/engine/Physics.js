@@ -147,7 +147,7 @@ export class Physics {
     this.half = (g.terrain.size * g.terrain.ts) / 2 - 0.3;
     this._player(dt);
     this._vehicle(dt);
-    const n = dt > 0.022 ? 3 : 2, sdt = dt / n;
+    const n = dt > 0.05 ? 5 : dt > 0.022 ? 3 : 2, sdt = dt / n;
     for (let i = 0; i < n; i++) {
       // 1) fuerzas y contactos con el mundo, 2) contactos entre objetos, 3) se resuelven todos juntos, 4) se mueven
       const awake = this.bodies.filter((b) => !b.sleep);

@@ -960,10 +960,10 @@ class App {
 
     window.addEventListener('keydown', (e) => {
       const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
-      if (e.ctrlKey && e.code === 'KeyS') { e.preventDefault(); return this.save(e.shiftKey); }
+      if (e.ctrlKey && e.code === 'KeyS' && !this.playing) { e.preventDefault(); return this.save(e.shiftKey); }
       // herramientas: paleta de comandos, rendimiento, problemas y atajos
-      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK') { e.preventDefault(); return openCommandPalette(this); }
-      if (e.ctrlKey && e.shiftKey && e.code === 'KeyP') { e.preventDefault(); return openProblems(this); }
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK' && !this.playing) { e.preventDefault(); return openCommandPalette(this); }
+      if (e.ctrlKey && e.shiftKey && e.code === 'KeyP' && !this.playing) { e.preventDefault(); return openProblems(this); }
       if (e.code === 'F3') { e.preventDefault(); return toggleStats(this); }
       if (e.code === 'F1') { e.preventDefault(); return openHelp(this); }
       if (e.code === 'F5') { e.preventDefault(); return this.playing ? this.stopPlay() : this.play(); }

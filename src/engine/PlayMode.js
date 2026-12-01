@@ -681,6 +681,7 @@ export class PlayMode {
             <button class="egd-tb" data-a="build" title="Construir">🔨</button>
             <button class="egd-tb" data-a="interact" title="Interactuar">E</button>
             <button class="egd-tb" data-a="jump" title="Saltar">⤒</button>
+            <button class="egd-tb" data-a="crouch" title="Agacharse">🧎</button>
             <button class="egd-tb big" data-a="use" title="Usar / atacar / colocar">⚔</button>
           </div>
         </div>
@@ -1168,6 +1169,16 @@ export class PlayMode {
       radius: 0.35, height: this.playerRig.height || ch?.params?.height || 1.8, cooldown: 0, ground: null, groundPrev: new V(), hurt: 0,
       gravityScale: 1, canJump: true,
     };
+    {
+      // 🧗 altura a la que se engancha al saltar y 🧎 altura agachado: se configuran en el modelo (🧍 Modelos 3D)
+      const P0 = this.p, pm = this.project.models?.find((m) => m.id === this.playerRig?.data?.model?.id);
+      const H = P0.height;
+      P0.standH = H;
+      P0.crouchH = Math.min(H * 0.95, Math.max(0.4, +pm?.crouchHeight || H * 0.62));
+      P0.viewH = H;
+      this._ledgeCfg = { min: Math.max(0.2, +(pm?.ledge?.min ?? 0.9)), max: Math.max(0.5, +(pm?.ledge?.max ?? H * 1.3)) };
+      if (this._ledgeCfg.max < this._ledgeCfg.min + 0.1) this._ledgeCfg.max = this._ledgeCfg.min + 0.1;
+    }
     this.vehicles = new VehicleController(this);
     this.camYaw = this.spawnYaw;
     // modo de cámara: third (tercera persona), first (primera persona / FPS), top (vista cenital / estrategia)
@@ -1192,7 +1203,7 @@ export class PlayMode {
       this.keys.add(e.code);
       if (e.code === 'Space') e.preventDefault();
       // conduciendo: Control es «menos gas», que no dispare atajos del navegador (Ctrl+S, Ctrl+D…)
-      if (this.vehicles?.driving && (e.ctrlKey || e.code.startsWith('Control'))) e.preventDefault();
+      if (e.ctrlKey || e.code.startsWith('Control')) e.preventDefault();
       if (e.code === 'KeyP' || (e.code === 'Escape' && this.noLock)) { if (this.ui?.paused) { const ps = this.ui.screens.find((x) => x.role === 'pause'); if (ps && this.ui.isOpen(ps)) { this.ui.hide(ps); this.ui.resumeGame(); } } else this.pause(); return; }
       if (!this._active() || this.ui?.paused) return;
       if (e.code === 'KeyE') this._interact();
@@ -1307,6 +1318,7 @@ export class PlayMode {
           case 'jump': this.touchJump = true; this.touchJumpHeld = true; break;
           case 'use': if (this.vehicles?.driving) { this.touchDownHeld = true; break; } if (this.bm.on) this._placePiece(); else this._useItem(); break;
           case 'interact': this._interact(); break;
+          case 'crouch': this.touchCrouch = !this.touchCrouch; b.classList.toggle('on', this.touchCrouch); break;   // en el móvil: pulsar para agacharse / levantarse
           case 'build': if (this.bm.on) this._exitBuild(); else this._selectPiece('KeyZ'); this._renderBuildBar(); break;
           case 'zin': this.camDist = clamp(this.camDist - 1.2, 2.5, 14); break;
           case 'zout': this.camDist = clamp(this.camDist + 1.2, 2.5, 14); break;
@@ -1385,7 +1397,8 @@ export class PlayMode {
 
   // ---------- Bucle ----------
   _tick() {
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    // hasta 10 fps el juego va a velocidad real (antes, por debajo de 20 fps todo iba a cámara lenta)
+    const dt = Math.min(this.clock.getDelta(), 0.1);
     this.ui?.update(false, dt);
     if (this.started && !this._storyBegun && !this.ended) { this._storyBegun = true; this.story?.start(); }
     if (!this.ended && this._active() && !this.ui?.paused && this.started) {
@@ -1407,7 +1420,12 @@ export class PlayMode {
       this._updateEquipped(dt);
       if (this.vehicles.driving) { this.vehicles.update(dt); this.p.cooldown -= dt; }
       else if (this.vehicles.leaving) { this.vehicles.updateLeave(dt); this.p.cooldown -= dt; }
-      else { this._updatePlayer(dt); this.vehicles.afterPlayer(dt); }
+      else {
+        // el jugador en pasos cortos: con pocos fps no atraviesa paredes ni se salta escalones
+        const n = Math.min(4, Math.ceil(dt / 0.034));
+        for (let i = 0; i < n; i++) this._updatePlayer(dt / n);
+        this.vehicles.afterPlayer(dt);
+      }
       // reglas de sonido (🎵 Audio → Sonidos por condiciones): no durante las cinemáticas
       if (this.audio) {
         const ss = (this._sndState ??= { health: this.p.health });
@@ -1652,6 +1670,20 @@ export class PlayMode {
     return true;
   }
 
+  // ¿Cabe de pie? (al dejar de estar agachado bajo una mesa, un conducto…)
+  _roomToStand() {
+    const p = this.p;
+    if (!p.standH || !p.crouch) return true;
+    const y0 = p.pos.y + p.crouchH - 0.05, y1 = p.pos.y + p.standH, r = p.radius * 0.9;
+    for (const c of this._colliders) {
+      const b = c.box;
+      if (p.pos.x + r > b.min.x && p.pos.x - r < b.max.x && p.pos.z + r > b.min.z && p.pos.z - r < b.max.z && b.min.y < y1 && b.max.y > y0 && b.min.y > p.pos.y + STEP_UP) return false;
+    }
+    for (const c of this._meshColliders || []) for (let y = y0 + 0.2; y <= y1 - 0.15; y += 0.25) if (c.mc.sphereHit(p.pos.x, y, p.pos.z, 0.22)) return false;
+    if (this.terrain.caves?.columnAt?.(p.pos.x, p.pos.z) && this.terrain.caves.solidAt(p.pos.x, y1, p.pos.z)) return false;
+    return true;
+  }
+
   // arma en la mano: 'gun' (de fuego), 'melee' (cuerpo a cuerpo) o null
   _armed() {
     const slot = this.inventory[this.equipped];
@@ -1691,15 +1723,23 @@ export class PlayMode {
     const moving = amount > 0.12;
     const liquid = this.terrain.liquidAt(p.pos.x, p.pos.z);
     const inLiquid = liquid && p.pos.y < this.terrain.heightAt(p.pos.x, p.pos.z, { liquidSurface: true }) + 0.1;
-    const running = k.has('ShiftLeft') || k.has('ShiftRight') || Math.hypot(tm.x, tm.y) > 0.93;
+    // 🧎 agacharse: mantener Ctrl (en el agua profunda Ctrl sigue siendo bucear)
+    const crouchKey = k.has('ControlLeft') || k.has('ControlRight') || !!this.touchCrouch;
+    const canCrouch = p.onGround && !p.swimming && !p.diving && !p.dive && p.standH;
+    if (crouchKey && canCrouch) p.crouch = true;
+    else if (p.crouch && this._roomToStand()) p.crouch = false;   // se levanta solo si cabe de pie
+    if (p.standH) p.height = p.crouch ? p.crouchH : p.standH;
+    p.viewH = THREE.MathUtils.lerp(p.viewH ?? p.height, p.height, 1 - Math.exp(-12 * dt));
+    const running = !p.crouch && (k.has('ShiftLeft') || k.has('ShiftRight') || Math.hypot(tm.x, tm.y) > 0.93);
     // apuntando (clic derecho) o con arma de fuego: el personaje mira hacia la cámara y se mueve de lado (estrafe)
     const armed = this._armed();
     // estado para las reglas de animación (sustituciones por condición: salud, movimiento…)
-    const st = { health: p.health, maxHealth: p.maxHealth, moving, running, onGround: p.onGround, swimming: p.swimming || p.diving, armed };
+    const st = { health: p.health, maxHealth: p.maxHealth, moving, running, crouching: !!p.crouch, onGround: p.onGround, swimming: p.swimming || p.diving, armed };
     this.playerAnim?.setState?.(st);
     // reglas de sonido (🎵 Audio → Sonidos por condiciones)
     this._sndState = { ...st, night: (this.env?.nightK ?? 0) > 0.5, driving: false };
-    const speed = p.speed * (running ? 1.7 : 1) * (inLiquid ? liquid.speed || 0.6 : 1) * (this.playerAnim?.speedMultiplier?.() ?? 1);
+    const PL = this.project.player || {};
+    const speed = p.speed * (running ? (+PL.runMult || 1.7) : 1) * (p.crouch ? (+PL.crouchMult || 0.45) : 1) * (inLiquid ? liquid.speed || 0.6 : 1) * (this.playerAnim?.speedMultiplier?.() ?? 1);
     // autogiro (ajuste de la escena): el personaje gira siempre con la cámara
     const autoTurn = !!this.project.player?.autoTurn && !this.story?.cin;
     const lockFacing = this.camMode !== 'top' && (autoTurn || this.camMode === 'first' || this.aiming || armed === 'gun');
@@ -1737,9 +1777,12 @@ export class PlayMode {
     p.turnRate = THREE.MathUtils.lerp(p.turnRate || 0, turnRate, 1 - Math.exp(-10 * dt));
     const wantJump = k.has('Space') || this.touchJump;
     this.touchJump = false;
-    if (wantJump && p.onGround && !p.swimming && p.canJump !== false) {
-      // delante hay un muro o roca que se alcanza con las manos: trepar
-      const ledge = findLedge(this, p.pos, p.facing, { fromY: p.pos.y, minUp: 0.9, maxUp: p.height * 1.3, reach: 0.95, radius: p.radius });
+    // agachado, Espacio no salta: se levanta (si cabe)
+    if (wantJump && p.crouch) { if (!crouchKey && this._roomToStand()) { p.crouch = false; p.height = p.standH; } }
+    else if (wantJump && p.onGround && !p.swimming && p.canJump !== false) {
+      // delante hay un muro o roca que se alcanza con las manos: trepar (alturas del modelo: 🧗 Enganche)
+      const LC = this._ledgeCfg || { min: 0.9, max: p.height * 1.3 };
+      const ledge = findLedge(this, p.pos, p.facing, { fromY: p.pos.y, minUp: LC.min, maxUp: LC.max, reach: 0.95, radius: p.radius });
       if (ledge) { startClimb(this, ledge); return; }
       p.vel.y = p.jumpForce; p.onGround = false; this.audio?.event('jump');
       // ¿cae en agua profunda? salto de cabeza
@@ -1867,7 +1910,7 @@ export class PlayMode {
     }
     // animación: variantes (estrafe, giros, con arma, nadar…) si el modelo las tiene; si no, las básicas
     if (!p.dive || p.dive.phase === 'rise') {
-      const lst = { idleTurn: autoTurn, moving: moving && !forced, running, swimming: p.swimming || p.diving || p.dive?.phase === 'rise', onGround: p.onGround, armed, side, back, turn: p.turnRate };
+      const lst = { idleTurn: autoTurn || !!p.crouch, crouch: !!p.crouch, moving: moving && !forced, running, swimming: p.swimming || p.diving || p.dive?.phase === 'rise', onGround: p.onGround, armed, side, back, turn: p.turnRate };
       // mezcla suave de andar / atrás / estrafe / giro (los modelos 3D); si no se puede, la animación que toca
       p._lxs = THREE.MathUtils.lerp(p._lxs ?? 0, lst.moving ? (p.lx ?? 0) : 0, 1 - Math.exp(-10 * dt));
       p._lzs = THREE.MathUtils.lerp(p._lzs ?? 1, lst.moving ? (p.lz ?? 1) : 1, 1 - Math.exp(-10 * dt));
@@ -1987,7 +2030,7 @@ export class PlayMode {
     if (this.story?.cameraOverride(this.camera)) { if (this.playerRig) this.playerRig.root.visible = true; this._updateOcclusion(null, null); return; }
     if (this.camMode === 'first' && !this.vehicles?.driving) {
       // primera persona: la cámara en los ojos; el cuerpo no se ve
-      const eye = new V(p.pos.x, p.pos.y + p.height * 0.92, p.pos.z);
+      const eye = new V(p.pos.x, p.pos.y + (p.viewH ?? p.height) * 0.92, p.pos.z);
       this.camera.position.copy(eye);
       const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
       this.camera.lookAt(eye.clone().add(new V(Math.sin(this.camYaw) * cp, -sp, Math.cos(this.camYaw) * cp)));
@@ -1996,7 +2039,7 @@ export class PlayMode {
       return;
     }
     if (this.camMode === 'first') this.playerRig.root.visible = false;
-    const target = new V(p.pos.x, p.pos.y + (this.vehicles?.driving ? this.vehicles.active.def.camHeight : p.height * 0.85), p.pos.z);
+    const target = new V(p.pos.x, p.pos.y + (this.vehicles?.driving ? this.vehicles.active.def.camHeight : (p.viewH ?? p.height) * 0.85), p.pos.z);
     const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
     const desired = target.clone().add(new V(-Math.sin(this.camYaw) * cp, sp, -Math.cos(this.camYaw) * cp).multiplyScalar(this.camDist));
     // solo el terreno y las cuevas acercan la cámara; paredes y objetos no: se vuelven semitransparentes

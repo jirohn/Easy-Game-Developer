@@ -28,6 +28,10 @@ export const ANIM_GROUPS = [
     ['run_melee', 'Correr con arma cuerpo a cuerpo'], ['run_gun', 'Correr con arma de fuego'],
     ['jump', 'Saltar'], ['climb', 'Trepar (muros, rocas, salir del agua)'], ['dive', 'Salto de cabeza (al agua)'],
   ] },
+  { title: '🧎 Agachado (Ctrl)', slots: [
+    ['crouch_idle', 'Agachado quieto'], ['crouch_turn', 'Girar agachado', 'dir'],
+    ['crouch_walk', 'Andar agachado (adelante)'], ['crouch_back', 'Andar agachado hacia atrás'], ['crouch_strafe', 'Andar agachado de lado (estrafe)', 'dir'],
+  ] },
   { title: '🏊 Agua', slots: [
     ['swim_idle', 'Flotar quieto (water idle)'], ['swim_turn', 'Girar flotando', 'dir'],
     ['swim', 'Nadar'], ['swim_strafe', 'Nadar de lado', 'dir'],
@@ -44,11 +48,17 @@ export const DIR_SLOTS = new Set(ANIM_GROUPS.flatMap((g) => g.slots.filter((x) =
 export const MAX_COMBO = 8;
 export const isComboSlot = (k) => /^combo_\d+$/.test(k);
 const LOOPING = new Set(['idle', 'walk', 'run', 'sit', 'idle_turn', 'run_turn', 'walk_strafe', 'run_strafe', 'run_melee', 'run_gun', 'swim', 'swim_idle', 'swim_turn', 'swim_strafe',
-  ...['idle_turn', 'run_turn', 'walk_strafe', 'run_strafe', 'swim_turn', 'swim_strafe'].flatMap((k) => [k + '_R', k + '_L'])]);
+  'crouch_idle', 'crouch_walk', 'crouch_back', 'crouch_turn', 'crouch_strafe',
+  ...['idle_turn', 'run_turn', 'walk_strafe', 'run_strafe', 'swim_turn', 'swim_strafe', 'crouch_turn', 'crouch_strafe'].flatMap((k) => [k + '_R', k + '_L'])]);
 const loops = (name, clips) => LOOPING.has(name) || !!clips[name]?.userData?.loop;
 
 // Palabras para asignar automáticamente animaciones de Mixamo por nombre de archivo
 const AUTO_MAP = [
+  ['crouch_strafe', /(crouch|sneak|agach).*(strafe|left|right|lateral)|(strafe|left|right).*(crouch|sneak)/i],
+  ['crouch_turn', /(crouch|sneak|agach).*turn|turn.*(crouch|sneak)/i],
+  ['crouch_back', /(crouch|sneak|agach).*(back|backward|atr[aá]s)|(back|backward).*(crouch|sneak)/i],
+  ['crouch_walk', /(crouch|sneak|agach).*(walk|forward|move|andar)|(walk|forward).*(crouch|sneak)|sneak/i],
+  ['crouch_idle', /crouch|agachad/i],
   ['dive', /dive|diving|header|de.?cabeza|clavado/i],
   ['climb', /climb|ledge|clamber|vault|trepar|escalar/i],
   ['swim_idle', /tread|swim.?idle|floating|flotar/i],

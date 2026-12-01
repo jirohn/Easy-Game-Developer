@@ -18,6 +18,15 @@ export function locomotion(A, st) {
     return [turning ? best(A, `swim_turn_${turnDir}`, 'swim_idle', 'idle') : best(A, 'swim_idle', 'idle'), 1];
   }
   if (!st.onGround) return ['jump', 1];
+  // 🧎 agachado: andar agachado (adelante / atrás / de lado) y girar agachado; si faltan, las normales
+  if (st.crouch && A.has('crouch_idle')) {
+    if (st.moving) {
+      if (st.side && A.has(`crouch_strafe_${st.side}`)) return [`crouch_strafe_${st.side}`, 1];
+      if (st.back && A.has('crouch_back')) return ['crouch_back', 1];
+      return [best(A, 'crouch_walk', 'walk'), st.back ? -1 : 1];
+    }
+    return [turning ? best(A, `crouch_turn_${turnDir}`, 'crouch_idle') : 'crouch_idle', 1];
+  }
   if (st.moving) {
     const base = st.running ? best(A, st.armed === 'gun' ? 'run_gun' : st.armed === 'melee' ? 'run_melee' : 'run', 'run') : 'walk';
     if (st.side) return [best(A, `${st.running ? 'run' : 'walk'}_strafe_${st.side}`, st.running ? `walk_strafe_${st.side}` : null, base), 1];
@@ -49,6 +58,23 @@ export function locomotionBlend(A, st) {
       const tw = A.has(`swim_turn_${turnDir}`) ? Math.min(1, Math.max(0, (Math.abs(st.turn) - 0.3) / 1.5)) : 0;
       add(best(A, 'swim_idle', 'idle'), 1 - tw);
       add(`swim_turn_${turnDir}`, tw);
+    }
+    return Object.keys(W).length ? W : null;
+  }
+  if (st.crouch && A.has('crouch_idle')) {
+    if (st.moving) {
+      const sideName = A.has(`crouch_strafe_${lx > 0 ? 'R' : 'L'}`) ? `crouch_strafe_${lx > 0 ? 'R' : 'L'}` : '';
+      const turnName = `crouch_turn_${turnDir}`;
+      const tw = A.has(turnName) ? Math.min(0.35, Math.max(0, (Math.abs(st.turn) - 0.6) / 3)) : 0;
+      const ws = sideName ? lx * lx : 0;
+      const backs = lz < -0.1 && A.has('crouch_back');
+      add(backs ? 'crouch_back' : best(A, 'crouch_walk', 'walk'), (1 - ws) * (1 - tw), lz < -0.1 && !backs ? -1 : 1);
+      add(sideName, ws * (1 - tw));
+      add(turnName, tw);
+    } else {
+      const tw = A.has(`crouch_turn_${turnDir}`) ? Math.min(1, Math.max(0, (Math.abs(st.turn) - 0.3) / 1.4)) : 0;
+      add('crouch_idle', 1 - tw);
+      add(`crouch_turn_${turnDir}`, tw);
     }
     return Object.keys(W).length ? W : null;
   }

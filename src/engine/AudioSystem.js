@@ -193,7 +193,7 @@ import { condTrue } from './AnimRules.js';
 
 // Condiciones para las reglas de sonido (las mismas que las de animación y alguna más)
 export const SOUND_CONDS = [
-  ['health', 'Vida (health)'], ['moving', 'En movimiento'], ['running', 'Corriendo'], ['onGround', 'En el suelo'],
+  ['health', 'Vida (health)'], ['moving', 'En movimiento'], ['running', 'Corriendo'], ['crouching', 'Agachado'], ['onGround', 'En el suelo'],
   ['swimming', 'En el agua'], ['armed', 'Con arma en la mano'], ['night', 'De noche'], ['driving', 'Conduciendo'], ['always', 'Siempre'],
 ];
 export const SOUND_RULE_WHEN = {
