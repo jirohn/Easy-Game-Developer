@@ -6,6 +6,9 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🎬 **Las intros de los juegos ya se ven**: la historia (y su cinemática de intro) empieza al pulsar «Jugar» en el menú de inicio. Antes arrancaba con el menú abierto, que tiene el juego en pausa: la cinemática se quedaba congelada en su primer fotograma y además tapaba el menú. Si el juego no tiene menú de inicio, empieza al momento como siempre.
+
+### Anteriores (v0.1.43)
 - 🧩 **Adornos en las Parts**: al añadir una shape (+ Caja, + Cilindro, + Modelo 3D…) a una pieza que ya tiene cuerpo, es un **adorno aparte**: se ve como un objeto separado con su propio material, textura o modelo (marcos de puertas y ventanas, pasamanos, zócalos…), los cutters también lo recortan y **ya no estira el modelo 3D** de la pieza. Se puede cambiar con «Adorno aparte» en cada shape; las cajas que ya habías añadido con el nombre por defecto pasan a ser adornos.
 - 🧱 **Las construcciones con modelo 3D vuelven a chocar**: antes el jugador atravesaba las paredes que usaban un modelo; ahora chocan con la forma real del modelo (con sus huecos de puerta y ventana).
 - 🔥 **Partículas rehechas**: llamas de verdad (imagen de llama con 4 variantes, punta hacia arriba), humo en bocanadas que giran, chispas con destello; el tamaño ahora es en metros reales; color en 3 tonos (inicial, medio y final); aparecen suaves sin saltos; el fuego **ilumina** alrededor con una luz que parpadea. Nueva plantilla **🏕️ Hoguera** (fuego + humo + chispas). Nuevos controles: Imagen, Giro, Color intermedio, Luz, humo y chispas.

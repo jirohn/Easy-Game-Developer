@@ -559,7 +559,9 @@ export class PlayMode {
     const B = this.project.player?.building;
     if (B?.enabled && B.requireMaterials) for (const [k, v] of Object.entries(B.startMaterials || {})) this.counters[k] = v || 0;
     for (const h of this.handles.slice()) h.scripts.forEach((s) => s.call('onStart', h));
-    this.story?.start();
+    // la historia (y su intro) empieza al pulsar «Jugar» en el menú: con el menú abierto el juego está en pausa
+    // y la cinemática se quedaba congelada en su primer fotograma, tapando además el menú
+    this._storyBegun = false;
     this._updateHotbar();
     this._updateCounters();
     this.clock = new THREE.Clock();
@@ -1308,6 +1310,7 @@ export class PlayMode {
   _tick() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.ui?.update(false, dt);
+    if (this.started && !this._storyBegun && !this.ended) { this._storyBegun = true; this.story?.start(); }
     if (!this.ended && this._active() && !this.ui?.paused && this.started) {
       this.time += dt;
       for (const t of this.timers) t.t -= dt;
