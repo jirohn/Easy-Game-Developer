@@ -6,7 +6,8 @@ import { ModelCache, instantiateModel, findOverride, applyModelOverride } from '
 import { buildItem } from './ItemBuilder.js';
 import { buildPrefab, findPrefab } from './PrefabSystem.js';
 import { buildPieceObject } from './BuildSystem.js';
-import { clipPartModels, resolvePart } from './PartSystem.js';
+import { clipPartModels, resolvePart, getPartBuffer } from './PartSystem.js';
+import { applyMaterialLayers } from './MaterialLayers.js';
 import { applyEntityPaint } from './PaintSystem.js';
 import { createParticleEmitter } from './ParticleSystem.js';
 import { DEG } from './utils.js';
@@ -206,6 +207,7 @@ export function buildEntityObject(ent, project, { editor = false, getBuffer = nu
         if (part && holder) {
           holder.traverse((o) => { if (o.isMesh || o.isInstancedMesh) o.userData.partModelShape = 'part:' + part.id; });
           clipPartModels(obj, part, { root: holder });
+          if (part.layers?.length) applyMaterialLayers(holder, part.layers, getPartBuffer);
         }
       }
       if (rig && ent.type !== 'vehicle' && ent.type !== 'build' && rig.data.clips.idle) { obj.userData.rig ??= rig; obj.userData.modelAnim ??= 'idle'; }

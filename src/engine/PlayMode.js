@@ -2011,6 +2011,8 @@ export class PlayMode {
         const list = [];
         obj.traverse((m) => {
           if (!m.isMesh || !m.material) return;
+          // capas de material: se ocultan mientras la pieza está semitransparente
+          if (m.userData.matLayer) { list.push([m, null, null, m.visible]); m.visible = false; return; }
           const orig = m.material;
           const fade = (x) => { const c = x.clone(); c.transparent = true; c.depthWrite = false; c.userData.egdOccBase = x.opacity ?? 1; return c; };
           const faded = Array.isArray(orig) ? orig.map(fade) : fade(orig);
@@ -2026,14 +2028,15 @@ export class PlayMode {
       if (!hit.has(obj)) st.want = 1;
       st.f += Math.sign(st.want - st.f) * Math.min(Math.abs(st.want - st.f), dt * 5);
       if (st.want === 1 && st.f >= 0.999) {
-        for (const [m, orig, faded] of st.list) {
+        for (const [m, orig, faded, vis] of st.list) {
+          if (!orig) { m.visible = vis; continue; }
           if (m.material === faded) m.material = orig;
           for (const x of Array.isArray(faded) ? faded : [faded]) x.dispose();
         }
         this._occ.delete(obj);
         continue;
       }
-      for (const [, , faded] of st.list) for (const x of Array.isArray(faded) ? faded : [faded]) x.opacity = x.userData.egdOccBase * st.f;
+      for (const [, , faded] of st.list) if (faded) for (const x of Array.isArray(faded) ? faded : [faded]) x.opacity = x.userData.egdOccBase * st.f;
     }
   }
 

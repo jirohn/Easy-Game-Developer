@@ -324,7 +324,7 @@ function visibleLayers(layers) {
 function targetMesh(obj, shapeId) {
   let found = null;
   obj.traverse((o) => {
-    if (found || !o.isMesh || o.userData.paintDecal) return;
+    if (found || !o.isMesh || o.userData.paintDecal || o.userData.matLayer) return;
     if (o.userData.solid === false || o.userData.particleHelper) return;
     if (shapeId && o.userData.partShapeId !== shapeId) return;
     found = o;

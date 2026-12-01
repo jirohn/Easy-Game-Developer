@@ -11,9 +11,11 @@ import { clone, DEG, round, uid } from './utils.js';
 import { meshGeometry } from './ShapeEdit.js';
 import { textureFromRef } from './PrefabSystem.js';
 import { AssetStore } from './AssetStore.js';
+import { applyMaterialLayers } from './MaterialLayers.js';
 
 // De dónde salen las imágenes de las texturas de las shapes (en el juego exportado lo cambia PlayMode)
 let partGetBuffer = (id) => AssetStore.get(id);
+export const getPartBuffer = (id) => partGetBuffer(id);
 export function setPartBufferGetter(fn) { if (fn) partGetBuffer = fn; }
 
 export { PARTICLE_PRESETS, PARTICLE_SHAPES, newEmitter, migrateEmitter, createParticleEmitter, createPartEmitters, applyPreset } from './ParticleSystem.js';
@@ -570,6 +572,7 @@ export function applyPartModelToObject(obj, part, project, { fit = 'size' } = {}
     if (holder) {
       holder.traverse((o) => { if (o.isMesh || o.isInstancedMesh) o.userData.partModelShape = 'part:' + part.id; });
       clipPartModels(obj, part, { root: holder });
+      if (part.layers?.length) applyMaterialLayers(holder, part.layers, partGetBuffer);
     }
   }
   return rig;
@@ -622,6 +625,8 @@ export function buildPartObject(part, { editor = false, showCutters = false, mat
     g.add(m);
   }
   if (!onlyCutters && cutters.length) clipPartModels(g, part);
+  // capas de material de la pieza (por encima de todas sus shapes)
+  if (!onlyCutters && part.layers?.length) applyMaterialLayers(g, part.layers, partGetBuffer);
   g.userData.partId = part.id;
   g.userData.part = part;
   return g;

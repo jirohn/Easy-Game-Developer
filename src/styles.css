@@ -865,3 +865,20 @@ body:has(.modal-wrap) .ob-card { display: none; }   /* la guía no tapa las vent
 
 /* Lista de objetos: separadores entre lo seleccionado y el resto */
 .outliner-sep { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.6; padding: 6px 8px 3px; border-bottom: 1px solid var(--border, #2c3340); margin-bottom: 2px; position: sticky; top: 0; background: var(--panel, #161b24); z-index: 1; }
+
+/* Capas de material */
+.mat-layers { display: flex; flex-direction: column; gap: 5px; margin: 6px 0; }
+.mat-layer { border: 1px solid var(--border, #2c3340); border-radius: 8px; background: rgba(255,255,255,0.03); }
+.mat-layer.off { opacity: 0.55; }
+.mat-layer.drop-above { box-shadow: 0 -3px 0 var(--accent, #f5b301); }
+.mat-layer.drop-below { box-shadow: 0 3px 0 var(--accent, #f5b301); }
+.mat-layer.dragging { opacity: 0.4; }
+.mat-layer-head { display: flex; align-items: center; gap: 6px; padding: 5px 6px; cursor: pointer; user-select: none; font-size: 12px; }
+.mat-layer-head button { padding: 0 6px; min-width: 0; line-height: 20px; }
+.mat-layer-grip { cursor: grab; opacity: 0.6; font-size: 14px; }
+.mat-layer-sw { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.35); flex: none; }
+.mat-layer-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.mat-layer-info { opacity: 0.6; font-size: 11px; white-space: nowrap; }
+.mat-layer-body { padding: 4px 8px 8px; border-top: 1px solid var(--border, #2c3340); }
+.mat-layer-body .vec2 { display: flex; gap: 4px; }
+.mat-layer-body .vec2 input { width: 100%; }

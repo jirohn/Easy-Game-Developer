@@ -33,6 +33,14 @@ import { openHelp, maybeStartOnboarding, startOnboarding } from './ui/HelpCenter
 import { uiMode, setUiMode } from './ui/ui.js';
 import { openCommandPalette, toggleStats, statsWanted, openProblems, checkProject, openShortcuts } from './ui/DevTools.js';
 
+// En los paneles, una sección opcional que no existe (null/undefined/false) no debe escribirse como texto «null».
+for (const proto of [Element.prototype, DocumentFragment.prototype]) {
+  for (const fn of ['append', 'prepend']) {
+    const orig = proto[fn];
+    proto[fn] = function (...nodes) { return orig.apply(this, nodes.filter((n) => n !== null && n !== undefined && n !== false)); };
+  }
+}
+
 const $ = (s) => document.querySelector(s);
 const AUTOSAVE_KEY = 'egd-autosave-v4';
 const LAYOUT_KEY = 'egd-layout';

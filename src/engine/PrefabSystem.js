@@ -319,16 +319,18 @@ function presetTexture(name) {
   });
 }
 
+// repeat: un número (igual a lo ancho y a lo alto) o [ancho, alto]
 function applyRepeat(tex, repeat) {
   if (!tex) return tex;
-  if (repeat > 1.001) { tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(repeat, repeat); }
+  const [rx, ry] = Array.isArray(repeat) ? [+repeat[0] || 1, +repeat[1] || 1] : [+repeat || 1, +repeat || 1];
+  if (Math.abs(rx - 1) > 0.001 || Math.abs(ry - 1) > 0.001) { tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(rx, ry); }
   return tex;
 }
 
 // Devuelve una textura para una referencia: preset, URL (http/data/blob) o id de imagen del proyecto.
 export function textureFromRef(ref, getBuffer, repeat = 1) {
   if (!ref) return null;
-  const key = String(ref) + '|' + (repeat || 1);
+  const key = String(ref) + '|' + (Array.isArray(repeat) ? repeat.join('x') : (repeat || 1));
   if (TEX_CACHE.has(key)) return TEX_CACHE.get(key);
   let tex = null;
   if (TEXTURE_PRESETS[ref]) {

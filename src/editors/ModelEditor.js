@@ -27,6 +27,7 @@ import { inspectorTabs } from '../ui/InspectorTabs.js';
 import { Gallery, importEntry, syncModel } from '../engine/Gallery.js';
 import { exportEgdo, importEgdo, normalizeModel, EGDO_EXT } from '../engine/ObjectFile.js';
 import { modelCategories, addModelCategory } from '../engine/ModelSources.js';
+import { materialLayersPanel } from '../ui/MaterialLayersPanel.js';
 
 // ---------- Animaciones (compartido con la pestaña Personajes) ----------
 const ANIM_EXT = ['fbx', 'glb', 'gltf', 'zip'];
@@ -1150,7 +1151,14 @@ export class ModelEditor {
     } else if (tab === 'scale') {
       R.append(this.scaleSection(m, data));
     } else if (tab === 'materials') {
-      R.append(this.materialsSection(m, data));
+      m.layers ??= [];
+      R.append(materialLayersPanel({ layers: m.layers, project: this.project, title: '🎨 Capas de material (encima de todo el modelo)', changed: async (label, rebuild) => {
+        this.app.commit(label);
+        if (!rebuild) return;
+        await ModelCache.applyMaterials(m, this.app.getBuffer);
+        this.buildPreview?.();
+        this.app.editors.scene.lastRev = -1;
+      } }), this.materialsSection(m, data));
     } else if (tab === 'dyn') {
       // En Modo Básico todas las secciones de esta pestaña son avanzadas y se ocultan con CSS.
       // Para que no quede vacía, se muestra una explicación con acceso directo al modo Avanzado

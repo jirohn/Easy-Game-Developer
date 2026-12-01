@@ -13,6 +13,7 @@ import { unzipSync } from 'three/addons/libs/fflate.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Emitter, uid, DEG } from './utils.js';
 import { visibleBox, solidMesh } from './MeshCollider.js';
+import { applyMaterialLayers } from './MaterialLayers.js';
 import { setupCompressedGLTF, limitTextures } from './ModelCompression.js';
 import { getGraphics } from './Graphics.js';
 
@@ -1211,6 +1212,8 @@ export async function applyMaterialEdits(root, model, getBuffer) {
     }
     m.needsUpdate = true;
   }
+  // capas de material (óxido, musgo, suciedad…) encima de todo el modelo
+  try { applyMaterialLayers(root, model.layers, getBuffer); } catch (err) { console.warn('Capas de material', err); }
 }
 
 // ======================= Cambiar el modelo de cualquier elemento =======================

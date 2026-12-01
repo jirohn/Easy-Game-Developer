@@ -13,6 +13,7 @@ import {
 } from '../engine/PartSystem.js';
 import { bakeMesh, selectFaceRegion, extrudeMeshFace } from '../engine/ShapeEdit.js';
 import { modelSection, fitRows } from '../ui/ModelPicker.js';
+import { materialLayersPanel } from '../ui/MaterialLayersPanel.js';
 import { particlePanel } from '../ui/ParticlePanel.js';
 import { el, section, row, button, hint, text, num, select, check, vec3, color, slider, listItem, clear, help } from '../ui/ui.js';
 import { clone, DEG, round, disposeObject, uid } from '../engine/utils.js';
@@ -546,6 +547,12 @@ export class PartsEditor {
         button('Colocar en escena', () => this.placeInScene(), 'small primary'),
         button('Aplicar a piezas existentes', () => this.applyToExisting(), 'small')));
     this._fields.append(general);
+    // capas de material de toda la pieza (también si usa un modelo 3D)
+    p.layers ??= [];
+    this._fields.append(materialLayersPanel({ layers: p.layers, project: this.project, changed: (label, rebuild) => {
+      this.app.commit(label);
+      if (rebuild) { this.rebuildPreview(); this.app.editors.scene.lastRev = -1; }
+    } }));
 
     // Dividir la pieza en mitades: crea Parts nuevas sin tocar la original.
     this._fields.append(section('✂ Dividir la pieza', help("**Dividir una Part**\nCrea definiciones nuevas a partir de la pieza seleccionada, sin modificar la original.\n\n- **Media altura**: corta por Y y reasienta cada mitad en el suelo.\n- **Media longitud**: corta por X y centra cada mitad en la celda.\n- **Ambas**: cuatro piezas (2 × 2).\n\nShapes, cutters, partículas, variantes y modelo se copian a las nuevas Parts.", "assets/hints/parts-split.gif"),
@@ -715,7 +722,12 @@ export class PartsEditor {
       el('div', { class: 'btn-row' },
         button('📂 Usar una imagen…', pick, 'small', 'Elige una imagen de tu ordenador como textura de esta shape'),
         s.texture ? button('Quitar textura', () => { delete s.texture; this.changed('Quitar textura'); this.renderRight(); }, 'small') : null),
-      s.texture ? row('Repetir textura', num(s.repeat || 1, (v) => { s.repeat = Math.max(0.05, v); this.changed('Repetir textura'); }, { step: 0.25, min: 0.05, max: 50 })) : null,
+      s.texture ? (() => {
+        const rp = () => (Array.isArray(s.repeat) ? s.repeat : [s.repeat || 1, s.repeat || 1]);
+        return row('Escala ancho×alto', el('div', { class: 'vec2', style: { display: 'flex', gap: '4px' } },
+          num(rp()[0], (v) => { s.repeat = [Math.max(0.05, v), rp()[1]]; this.changed('Escala de textura'); }, { step: 0.25, min: 0.05, max: 50 }),
+          num(rp()[1], (v) => { s.repeat = [rp()[0], Math.max(0.05, v)]; this.changed('Escala de textura'); }, { step: 0.25, min: 0.05, max: 50 })));
+      })() : null,
       row('Rugosidad', slider(s.roughness ?? 0.82, (v, done) => { s.roughness = v; if (done) this.changed('Rugosidad del shape'); }, { min: 0, max: 1, step: 0.01 })),
       row('Metal', slider(s.metalness ?? ((s.material || p.material) === 'metal' ? 0.35 : 0.03), (v, done) => { s.metalness = v; if (done) this.changed('Metal del shape'); }, { min: 0, max: 1, step: 0.01 })),
       row('', check(isDecorShape(s), (v) => { s.decor = v; this.changed(v ? 'Shape de adorno' : 'Shape del cuerpo'); }, 'Adorno aparte (marco, pasamanos…)')),

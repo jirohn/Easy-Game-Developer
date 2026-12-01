@@ -6,6 +6,13 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🎨 **Capas de material en 🧩 Parts y 📦 Modelos**: pon varios materiales uno encima de otro (madera con musgo arriba, metal con manchas de óxido, pared con suciedad abajo, nieve…). Cada capa tiene textura (de las incluidas o una imagen tuya), color, relieve, opacidad, rugosidad, metal y brillo, y cubre todo, solo arriba, solo abajo, a manchas o solo los lados.
+  - Las capas se **pliegan y despliegan** (▾/▸), se encienden o apagan (👁) y se **ordenan arrastrándolas** por ⠿: la de más arriba de la lista se ve encima.
+  - Capas rápidas: + Óxido, + Musgo, + Suciedad, + Nieve, + Pintura, + Madera.
+- ↔️ **Texturas escalables a lo ancho y a lo alto por separado** (además de desplazar y girar), en las capas y en las texturas de las shapes de las Parts. Proyección «En metros» para que la textura mantenga su tamaño aunque escales la pieza.
+- 🐞 Ya no aparece «null» suelto en ningún panel del editor.
+
+### Anteriores (v0.1.48)
 - 🔎 **Buscador de sonidos y música gratis** (🎵 Audio): busca entre cientos de miles de efectos y canciones con licencia libre (Freesound, Jamendo, Wikimedia… a través de Openverse, sin cuenta). Escucha con ▶ y pulsa «Añadir»: se guarda en el proyecto **y en la galería global**, con su autor y licencia. Opción «Solo los que se pueden usar en juegos comerciales».
 - ✨ **Generador de sonidos y música**: botones de efectos (salto, moneda, láser, disparo, explosión, golpe, power-up, clic, daño, paso, magia, puerta), cada clic una variante nueva; y compositor de música en bucle por estilos (tranquila, aventura, tensión, batalla, misterio, chiptune, terror). **Con IA**: describe el sonido o la música y la IA que tengas configurada (vale una gratuita o local) diseña la receta; EGD la sintetiza en tu ordenador, gratis y sin conexión. Lo generado es tuyo y se guarda también en la galería global.
 
