@@ -927,7 +927,9 @@ class App {
     $('#project-name').addEventListener('change', (e) => { this.project.name = e.target.value || 'Mi juego'; this.commit('Nombre del juego'); this.updateTitle(); });
     $('#btn-console').onclick = () => { if (this.areas.where('console') !== 'bottom' || !this.areas.bottomOpen()) { if (this.areas.where('console') === 'bottom') this.areas.openBottom(true); else this.areas.set('bottom', 'console'); } else this.areas.openBottom(false); };
     $('#console-close').onclick = () => this.areas.openBottom(false);
-    $('#console-clear').onclick = () => { this.consoleBody.innerHTML = ''; this.consoleCount = 0; $('#console-count').textContent = '0'; };
+    // los botones de la consola pueden no estar en la página (si el panel de abajo muestra otra cosa)
+    const cbtn = (id) => document.getElementById(id) || this.areas?.consoleButtons?.querySelector('#' + id) || document.createElement('button');
+    cbtn('console-clear').onclick = () => { this.consoleBody.innerHTML = ''; this.consoleCount = 0; $('#console-count').textContent = '0'; };
     // Copiar la consola (todo, o solo avisos y errores) para pegarla donde haga falta
     const copyConsole = async (onlyProblems, btn) => {
       const lines = [...this.consoleBody.children]
@@ -949,8 +951,8 @@ class App {
       this.toast(ok ? `📋 Copiadas ${lines.length} línea${lines.length > 1 ? 's' : ''} de la consola` : 'No se pudo copiar la consola');
       if (ok && btn) { const t = btn.textContent; btn.textContent = '✓ Copiado'; setTimeout(() => { btn.textContent = t; }, 1500); }
     };
-    $('#console-copy').onclick = (e) => copyConsole(false, e.currentTarget);
-    $('#console-copy-errors').onclick = (e) => copyConsole(true, e.currentTarget);
+    cbtn('console-copy').onclick = (e) => copyConsole(false, e.currentTarget);
+    cbtn('console-copy-errors').onclick = (e) => copyConsole(true, e.currentTarget);
     // y que el texto también se pueda seleccionar a mano (Ctrl+C)
     this.consoleBody.style.userSelect = 'text';
     this.consoleBody.style.webkitUserSelect = 'text';

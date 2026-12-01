@@ -6,6 +6,9 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🩹 **Arreglado: el editor no arrancaba** («Cannot set properties of null (setting 'onclick')») si la última vez el panel de abajo mostraba la Historia, la Galería u otra cosa en vez de la Consola.
+
+### Anteriores (v0.1.56)
 - 🗣 **Voces IA para los diálogos, gratis y en tu ordenador**: cada subtítulo de la historia tiene un botón **🗣** para convertirlo en voz. En la línea de tiempo de las cinemáticas sale dentro de cada clip de diálogo (🔊 cuando ya tiene voz), y en las fichas «Alguien habla», «Subtítulo», «Diálogo» y «Pregunta» de misiones, gatillos y capítulos. «🗣 Voces para todos» convierte de golpe los que faltan (Mayús+clic: rehacerlos todos).
 - 🎭 **Una voz para cada personaje**: voces de España, México e inglés (Piper), con tono y velocidad propios. Cada personaje empieza con una voz distinta y se cambia en el inspector del diálogo («▶ Probar» para oírla). Si cambias el texto, el botón avisa de que hay que rehacer la voz.
 - La voz se guarda como un sonido normal del proyecto: el clip se alarga solo si la voz dura más que el subtítulo, en el juego una frase corta la anterior, y el juego exportado no necesita nada más. La primera vez se descarga el motor (~30 MB) y cada voz (~30-75 MB); después funciona sin internet.
