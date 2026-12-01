@@ -1956,7 +1956,7 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
         hint(`Medidas estándar: celdas de ${MODULE.cell} m y plantas de ${MODULE.height} m. Las piezas se mueven de 1 en 1 m y giran 90°. Con «Relleno al escalar» activo, una Part seleccionada muestra agarres cian en sus esquinas: arrastra uno para ampliarla en cuadrado. R añade copias hacia el lado del gizmo que agarres, conservando las coordenadas exactas de la original. Al ampliar una copia se desvincula del grupo, así puedes hacer una L en vez de rellenar todo. El selector «Hacia» y los botones son direcciones del mundo: +X siempre es +X aunque la pieza esté girada.`)),
       (() => {
         const custom = ensureProjectParts(this.project).filter((p) => p.active !== false && !BUILD_PIECES[p.id]);
-        if (!custom.length) return null;
+        if (!custom.length) return '';
         return section('🧩 Parts del proyecto', help("**Parts del proyecto**\nPiezas creadas o editadas en 🧩 Parts. Al colocarlas se elige una variante automáticamente (al azar o por turnos); puedes fijarla después en el inspector.", "assets/hints/scene-add-build.gif"),
           el('div', { class: 'grid-buttons' }, custom.map((p) => button('🧩 ' + p.name, () => this.addBuild(p.id, p.id, pickVariant(p)), '', `Colocar «${p.name}»${p.variants?.length ? ` (${p.variants.length} variantes)` : ''}`))),
           hint('Cada pieza guarda su variante y su pintura de forma independiente. Pinta con 🎨 Pintar o desde el inspector → Pintura.'));
@@ -1997,19 +1997,24 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
 
   renderOutliner() {
     if (!this.outliner) return;
+    const prevSel = this._outlinerSelKey;
     clear(this.outliner);
     const f = this.filter.toLowerCase();
-    for (const ent of this.project.entities) {
-      if (f && !ent.name.toLowerCase().includes(f)) continue;
-      const item = listItem(ent.name, {
+    // lo seleccionado arriba (en amarillo) y debajo el resto en orden alfabético
+    const isSel = (e) => this.selIds.has(e.id) || e.id === this.selectedId;
+    const byName = (a, b) => (a.name || '').localeCompare(b.name || '', 'es', { numeric: true, sensitivity: 'base' });
+    const shown = this.project.entities.filter((e) => !f || (e.name || '').toLowerCase().includes(f));
+    const sel = shown.filter(isSel).sort(byName), rest = shown.filter((e) => !isSel(e)).sort(byName);
+    const order = [...sel, ...rest].map((e) => e.id);
+    const item = (ent) => {
+      const it = listItem(ent.name, {
         icon: ENTITY_TYPES[ent.type]?.icon,
-        active: this.selIds.has(ent.id) || ent.id === this.selectedId,
+        active: isSel(ent),
         onClick: (ev) => {
           if (ev.shiftKey && this.selectedId) {
-            // rango en la lista
-            const list = this.project.entities.filter((x) => !f || x.name.toLowerCase().includes(f)).map((x) => x.id);
-            const a = list.indexOf(this.selectedId), b = list.indexOf(ent.id);
-            if (a >= 0 && b >= 0) { const r = list.slice(Math.min(a, b), Math.max(a, b) + 1); if (a > b) r.reverse(); return this.selectMany(r, true); }
+            // rango en la lista tal y como se ve
+            const a = order.indexOf(this.selectedId), b = order.indexOf(ent.id);
+            if (a >= 0 && b >= 0) { const r = order.slice(Math.min(a, b), Math.max(a, b) + 1); if (a > b) r.reverse(); return this.selectMany(r, true); }
           }
           this.select(ent.id, ev.ctrlKey || ev.metaKey ? 'toggle' : ev.shiftKey ? 'add' : 'set');
         },
@@ -2019,8 +2024,27 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
           ent.visible === false ? el('span', { class: 'tag', title: 'Invisible (solo se elige aquí)' }, '🚫') : null,
           ent.scripts.length ? el('span', { class: 'tag' }, '⚡' + ent.scripts.length) : null),
       });
-      if (ent.active === false) item.classList.add('inactive');
-      this.outliner.append(item);
+      if (ent.active === false) it.classList.add('inactive');
+      return it;
+    };
+    if (sel.length) {
+      this.outliner.append(el('div', { class: 'outliner-sep' }, sel.length === 1 ? 'Seleccionado' : `Seleccionados (${sel.length})`));
+      for (const e of sel) this.outliner.append(item(e));
+      if (rest.length) this.outliner.append(el('div', { class: 'outliner-sep' }, 'Resto (A-Z)'));
+    }
+    for (const e of rest) this.outliner.append(item(e));
+    // al cambiar la selección, la lista vuelve arriba para que se vea lo seleccionado
+    this._outlinerSelKey = sel.map((e) => e.id).join();
+    if (sel.length && this._outlinerSelKey !== prevSel) {
+      this.outliner.scrollTop = 0;
+      // si lo que desplaza es el panel (no la lista) y lo seleccionado queda fuera de la vista, se lleva a la vista
+      const first = this.outliner.firstElementChild;
+      let sc = this.outliner.parentElement;
+      while (sc && sc !== document.body && !(sc.scrollHeight > sc.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+      if (first && sc && sc !== document.body) {
+        const r = first.getBoundingClientRect(), pr = sc.getBoundingClientRect();
+        if (r.top < pr.top || r.top > pr.bottom - 120) sc.scrollTop += r.top - pr.top - 70;   // que se vea la búsqueda y lo seleccionado
+      }
     }
   }
 

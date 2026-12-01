@@ -6,6 +6,10 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 📋 **Lista de objetos más cómoda**: lo seleccionado (uno o varios, desde la vista 3D o la lista) sale **arriba**, en amarillo, bajo «Seleccionado»; debajo sigue el resto **en orden alfabético**. La lista se desplaza sola para que veas la selección. Mayús+clic selecciona un rango tal y como se ve en la lista.
+- 🐞 Quitado un «null» que aparecía en el panel izquierdo de Escena cuando el proyecto no tiene Parts propias.
+
+### Anteriores (v0.1.44)
 - 🎬 **Las intros de los juegos ya se ven**: la historia (y su cinemática de intro) empieza al pulsar «Jugar» en el menú de inicio. Antes arrancaba con el menú abierto, que tiene el juego en pausa: la cinemática se quedaba congelada en su primer fotograma y además tapaba el menú. Si el juego no tiene menú de inicio, empieza al momento como siempre.
 
 ### Anteriores (v0.1.43)

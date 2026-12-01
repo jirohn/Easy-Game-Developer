@@ -862,3 +862,6 @@ body:has(.modal-wrap) .ob-card { display: none; }   /* la guía no tapa las vent
 .paint-layer-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .paint-layer-info { opacity: 0.6; font-size: 11px; white-space: nowrap; }
 .paint-layer button { padding: 0 5px; min-width: 0; line-height: 18px; }
+
+/* Lista de objetos: separadores entre lo seleccionado y el resto */
+.outliner-sep { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.6; padding: 6px 8px 3px; border-bottom: 1px solid var(--border, #2c3340); margin-bottom: 2px; position: sticky; top: 0; background: var(--panel, #161b24); z-index: 1; }
