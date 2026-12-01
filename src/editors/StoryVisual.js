@@ -209,10 +209,7 @@ function card(ctx, list, i, catalog, kindKey) {
     i < list.length - 1 ? button('↓', () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; ctx.change('Orden'); ctx.rerender(); }, 'small', 'Bajar') : null,
     button('🗑', () => { list.splice(i, 1); ctx.change('Borrar'); ctx.rerender(); }, 'small', 'Borrar'));
   // 🗣 los subtítulos y diálogos se pueden convertir a voz
-  const talk = ctx.app && (k === 'say' || k === 'dialog' || k === 'choice') ? voiceButtons(ctx.app, a, {
-    fit: (d) => { const need = Math.ceil((d + 0.3) * 10) / 10; if (kindKey === 'do' && k === 'say') a.secs = Math.max(a.secs ?? 0, need); else if (k === 'say') a.duration = Math.max(a.duration ?? 0, need); },
-    onChange: () => ctx.rerender?.(),
-  }) : null;
+  const talk = ctx.app && (k === 'say' || k === 'dialog' || k === 'choice') ? voiceButtons(ctx.app, a, { onChange: () => ctx.rerender?.() }) : null;
   return el('div', { class: 'sv-card sv-' + (kindKey === 'cond' ? 'cond' : kindKey === 'type' ? 'step' : 'act') }, head, ...D.f.map((f) => field(ctx, a, f)), talk);
 }
 export { card };

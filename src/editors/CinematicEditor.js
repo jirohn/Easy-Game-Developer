@@ -385,7 +385,7 @@ export class CinematicEditor {
       slider(this.pps, (v) => { this.pps = v; this._tracks(); }, { min: 15, max: 200, step: 5 }),
       this._sayClips().length ? button('🗣 Voces para todos', async (e) => {
         const all = !!e?.shiftKey;
-        if (await voiceMany(this.app, this._sayClips(), { all, fit: (c, d) => this._fitClip(c, d) })) { this._tracks(); this._toolbar(); this.renderRight(); }
+        if (await voiceMany(this.app, this._sayClips(), { all })) { this._tracks(); this._toolbar(); this.renderRight(); }
       }, 'small', 'Convierte a voz todos los subtítulos que aún no la tienen (Mayús+clic: rehacerlas todas)') : null,
       el('div', { class: 'spacer' }),
       this.storyEd.modeTabs(),
@@ -445,7 +445,7 @@ export class CinematicEditor {
       const has = !!soundOf(this.app, c.sound);
       vb = el('b', { class: 'clip-voice' + (has ? ' on' : ''), title: has ? 'Tiene voz · clic para rehacerla' : 'Convertir a voz' }, has ? '🔊' : '🗣');
       vb.addEventListener('pointerdown', (e) => e.stopPropagation());
-      vb.addEventListener('click', async (e) => { e.stopPropagation(); this.sel = { track: tr.id, clip: c.id }; if (await voiceLine(this.app, c, { fit: (dd) => this._fitClip(c, dd) })) { this._tracks(); this.renderRight(); } });
+      vb.addEventListener('click', async (e) => { e.stopPropagation(); this.sel = { track: tr.id, clip: c.id }; if (await voiceLine(this.app, c)) { this._tracks(); this.renderRight(); } });
     }
     const d = el('div', { class: 'cine-clip' + (sel ? ' sel' : ''), title: label, style: { left: c.start * pps + 'px', width: Math.max(8, (c.end - c.start) * pps) + 'px', background: T.color } },
       el('i', { class: 'h l' }), vb, el('span', {}, label), el('i', { class: 'h r' }));
@@ -593,7 +593,7 @@ export class CinematicEditor {
       case 'say':
         rows.push(row('Quién', text(c.speaker || '', (v) => { c.speaker = v; commit('Diálogo'); this.renderRight(); })), row('Texto', textarea(c.text || '', (v) => { c.text = v; commit('Diálogo'); this.renderRight(); }, { rows: 3 })), row('Animación', text(c.anim || '', (v) => { c.anim = v || undefined; commit('Diálogo'); })), hint('Se ve el subtítulo lo que dure el clip.'),
           el('div', { class: 'voice-box' }, el('b', {}, '🗣 Voz'),
-            voiceButtons(this.app, c, { fit: (d) => this._fitClip(c, d), onChange: () => { this._tracks(); this.renderRight(); } }),
+            voiceButtons(this.app, c, { onChange: () => { this._tracks(); this.renderRight(); } }),
             voiceSettings(this.app, c.speaker || '', { onChange: () => this.renderRight() })));
         break;
       case 'fade':

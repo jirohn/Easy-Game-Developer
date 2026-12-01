@@ -6,6 +6,9 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- ⏱ **La voz cabe siempre en el subtítulo**: ya no alarga el clip; la voz se ajusta a lo que dura el texto en pantalla. Se quita el silencio sobrante, se vuelve a generar más deprisa (Gemini: «deprisa y sin pausas»; ElevenLabs y la básica: más velocidad) y, si aún no cabe, se acelera sin cambiar el tono. Cada subtítulo muestra «⏱ la voz durará como máximo X s» y avisa si ha tenido que acelerarse mucho. Si cambias lo que dura el subtítulo, el botón avisa de que hay que rehacer la voz.
+
+### Anteriores (v0.1.59)
 - 🎙 **Voces realistas con emociones para los diálogos**: además de la voz básica (Piper, sin internet), ahora cada personaje puede hablar con **Gemini (Google)** —30 voces, tiene nivel gratuito— o con **ElevenLabs** —la más expresiva, con tus propias voces de la cuenta—.
 - 😢 **Emoción en cada subtítulo**: normal, alegre, emocionado, triste, enfadado, asustado, nervioso, susurrando, gritando, cansado, sarcástico, serio, cariñoso, misterioso, riendo, llorando o dolorido.
 - 🗣 **Forma de hablar de cada personaje** (Gemini): p. ej. «hombre mayor, voz ronca, acento andaluz», y acento por defecto (España, Canarias, andaluz, México, Argentina…).

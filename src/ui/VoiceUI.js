@@ -4,7 +4,7 @@ import { withLoading } from './Loading.js';
 import { AssetStore } from '../engine/AssetStore.js';
 import { uid } from '../engine/utils.js';
 import { speakableText, TTS_VOICES } from '../engine/VoiceTTS.js';
-import { ENGINES, EMOTIONS, CLOUD_ENGINES, voiceOf, setVoiceOf, voiceSig, speak, needsDownload, voiceChoices, voiceKey, setVoiceKey, preferredEngine, setPreferredEngine, ACCENTS, voiceAccent, setVoiceAccent } from '../engine/VoiceEngine.js';
+import { ENGINES, EMOTIONS, CLOUD_ENGINES, voiceOf, setVoiceOf, voiceSig, speak, needsDownload, voiceChoices, voiceKey, setVoiceKey, preferredEngine, setPreferredEngine, ACCENTS, voiceAccent, setVoiceAccent, talkDuration } from '../engine/VoiceEngine.js';
 
 let ctx = null;
 let current = null;
@@ -61,25 +61,22 @@ function dropOld(app, id, keepRefs = 0) {
 // Genera la voz de UNA línea y la guarda como sonido del proyecto
 async function makeVoice(app, line, onProgress) {
   const v = voiceOf(app.project, line.speaker);
-  const { buf, ext, duration } = await speak(line.text, v, { emotion: line.emotion || '', onProgress });
+  const maxDur = talkDuration(line);
+  const { buf, ext, duration, squeeze } = await speak(line.text, v, { emotion: line.emotion || '', onProgress, maxDur });
   const assetId = uid('ast');
   await AssetStore.put(assetId, buf);
   const speaker = line.speaker || '';
   const name = `🗣 ${speaker ? speaker + ': ' : ''}${speakableText(line.text).slice(0, 40)}`;
   app.project.assets ??= {};
   app.project.assets[assetId] = { name: name + '.' + ext, ext, size: buf.byteLength };
-  const snd = { id: uid('snd'), name, kind: 'sfx', assetId, ext, volume: 1, duration, tts: { ...v, emotion: line.emotion || '', text: speakableText(line.text), speaker, sig: voiceSig(v, line.text, line.emotion) } };
+  const snd = { id: uid('snd'), name, kind: 'sfx', assetId, ext, volume: 1, duration, tts: { ...v, emotion: line.emotion || '', text: speakableText(line.text), speaker, maxDur, squeeze: Math.round(squeeze * 100) / 100, sig: voiceSig(v, line.text, line.emotion, maxDur) } };
   app.project.sounds ??= [];
   app.project.sounds.push(snd);
-  return { id: snd.id, duration, wav: buf };
+  return { id: snd.id, duration, wav: buf, squeeze, maxDur };
 }
 
-// el subtítulo dura al menos lo que la voz (pasos «Alguien habla» y acciones «Subtítulo»)
-function fitTalk(l, d) {
-  const need = Math.ceil((d + 0.3) * 10) / 10;
-  if (l.do === 'say') l.secs = Math.max(l.secs ?? 0, need);
-  else if (l.type === 'say') l.duration = Math.max(l.duration ?? 0, need);
-}
+// aviso si hubo que acelerar mucho la voz para que cupiera
+const tooFast = (app, r, line) => { if (r.squeeze > 1.3) app.toast?.(`⏱ «${speakableText(line.text).slice(0, 30)}…» se ha acelerado ×${r.squeeze.toFixed(2)} para caber en ${r.maxDur.toFixed(1)} s: alarga el subtítulo o acorta el texto si suena atropellado`); };
 
 // line: { speaker, text, sound, emotion } (clip «Diálogo» o paso «Alguien habla»)
 export async function voiceLine(app, line, { fit, label = 'Convertir a voz' } = {}) {
@@ -91,7 +88,7 @@ export async function voiceLine(app, line, { fit, label = 'Convertir a voz' } = 
     const old = line.sound;
     line.sound = r.id;
     if (old && old !== r.id) dropOld(app, old);
-    (fit || ((d) => fitTalk(line, d)))(r.duration);
+    tooFast(app, r, line);
     app.commit('Voz del diálogo');
     playWav(r.wav);
     return r;
@@ -99,7 +96,7 @@ export async function voiceLine(app, line, { fit, label = 'Convertir a voz' } = 
 }
 
 // ¿La voz de esta línea está al día? (texto, emoción y voz del personaje)
-const upToDate = (app, l) => { const s = soundOf(app, l.sound); return !!s?.tts && (s.tts.sig ? s.tts.sig === voiceSig(voiceOf(app.project, l.speaker), l.text, l.emotion) : s.tts.text === speakableText(l.text)); };
+const upToDate = (app, l) => { const s = soundOf(app, l.sound); return !!s?.tts && (s.tts.sig ? s.tts.sig === voiceSig(voiceOf(app.project, l.speaker), l.text, l.emotion, talkDuration(l)) : s.tts.text === speakableText(l.text)); };
 
 // Varias líneas de golpe (las que no tienen voz o la tienen desfasada; todas si all = true)
 export async function voiceMany(app, lines, { all = false, fit } = {}) {
@@ -112,6 +109,7 @@ export async function voiceMany(app, lines, { all = false, fit } = {}) {
   for (const v of vs) if (v.engine === 'piper' && (await needsDownload(v)) && !miss.includes(v.voice)) miss.push(v.voice);
   if (miss.length && !confirm(`🗣 Se van a descargar ${miss.length} voz(es) básicas: ${miss.map((k) => `«${TTS_VOICES[k]?.name}» (~${TTS_VOICES[k]?.mb} MB)`).join(', ')} (y el motor, ~30 MB, si falta). Se guardan para siempre.\n\n¿Seguir?`)) return 0;
   let n = 0;
+  const fast = [];
   try {
     await withLoading(`🗣 Voces para ${todo.length} diálogo(s)`, async (L) => {
       for (const l of todo) {
@@ -121,12 +119,12 @@ export async function voiceMany(app, lines, { all = false, fit } = {}) {
         const old = l.sound;
         l.sound = r.id;
         if (old && old !== r.id) dropOld(app, old);
-        (fit || fitTalk)(l, r.duration);
+        if (r.squeeze > 1.3) fast.push(l);
         n++;
       }
     });
   } catch (e) { alert(`Se generaron ${n} voces, pero falló una: ${e.message}`); }
-  if (n) { app.commit(`Voces de ${n} diálogo(s)`); app.toast?.(`🗣 ${n} diálogo(s) con voz`); }
+  if (n) { app.commit(`Voces de ${n} diálogo(s)`); app.toast?.(`🗣 ${n} diálogo(s) con voz${fast.length ? ` · ⏱ ${fast.length} se han acelerado mucho para caber: alarga esos subtítulos o acorta el texto` : ''}`); }
   return n;
 }
 
@@ -141,7 +139,9 @@ export function voiceButtons(app, line, { fit, onChange } = {}) {
     ? null
     : el('div', { class: 'voice-emo' }, el('span', { class: 'hint' }, 'Emoción'),
       select(Object.entries(EMOTIONS).map(([k, x]) => [k, x.name]), line.emotion || '', (x) => { line.emotion = x || undefined; app.commit('Emoción'); done(); }));
-  return el('div', { class: 'voice-line' }, emo,
+  const T = talkDuration(line);
+  const info = T > 0 ? el('div', { class: 'hint' }, `⏱ La voz durará como máximo ${T.toFixed(1)} s (lo que dura el subtítulo)${has?.tts?.squeeze > 1.3 ? ` · acelerada ×${has.tts.squeeze}` : ''}`) : null;
+  return el('div', { class: 'voice-line' }, emo, info,
     el('div', { class: 'btn-row voice-btns' },
       button(isTts ? (stale ? '🔁 Rehacer voz (ha cambiado)' : '🔁 Rehacer voz') : '🗣 Convertir a voz', async () => { if (await voiceLine(app, line, { fit })) done(); }, 'small' + (isTts && !stale ? '' : ' primary'), 'Lee este subtítulo con la voz de quien habla y lo guarda como sonido'),
       has ? button('▶ Oír', async () => { try { playWav(await AssetStore.get(has.assetId, app.project.assets?.[has.assetId])); } catch (e) { alert(e.message); } }, 'small') : null,

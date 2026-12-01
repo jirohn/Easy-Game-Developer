@@ -74,14 +74,16 @@ async function errText(r) {
 
 // Estilo para Gemini: forma de hablar del personaje + emoción de la frase + velocidad
 export const ACCENTS = { es: 'de España', canarias: 'canario', andaluz: 'andaluz', mx: 'mexicano', ar: 'argentino', latam: 'latinoamericano neutro', '': '(ninguno: lo decide la voz)' };
-export function geminiStyle({ style = '', emotion = '', speed = 1, accent = '' } = {}) {
+export function geminiStyle({ style = '', emotion = '', speed = 1, accent = '', hurry = 0 } = {}) {
   const parts = [];
   if (style) parts.push(style);
   if (accent && ACCENTS[accent] && !/acento/i.test(style)) parts.push('hablando en español con acento ' + ACCENTS[accent]);
   const E = EMOTIONS[emotion];
   if (E?.g) parts.push(E.g);
   else if (emotion && !E) parts.push(emotion);               // emoción escrita a mano
-  if (speed >= 1.15) parts.push('hablando deprisa'); else if (speed <= 0.85) parts.push('hablando despacio');
+  // hay que caber en el tiempo del subtítulo: más deprisa y sin pausas largas
+  if (hurry > 0) parts.push(`hablando ${hurry > 1.35 ? 'muy deprisa' : 'deprisa'} y sin pausas largas`);
+  else if (speed >= 1.15) parts.push('hablando deprisa'); else if (speed <= 0.85) parts.push('hablando despacio');
   return parts.join(', ');
 }
 
