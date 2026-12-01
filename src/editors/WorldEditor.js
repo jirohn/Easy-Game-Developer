@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Terrain, TILE_TYPES, HEIGHT_STEP, MIN_H, MAX_H, DIR_NAMES, worldToTile, getTile, tileCenterXZ, generateTerrain, resizeWorld } from '../engine/TerrainSystem.js';
 import { setupEnvironment, DAY_DEFAULTS, fmtHour } from '../engine/Environment.js';
 import { buildEntityObject } from '../engine/EntityFactory.js';
+import { fitFloorsToWalls } from '../engine/BuildSystem.js';
 import { PROPS } from '../engine/PropLibrary.js';
 import { createEntity } from '../engine/ProjectData.js';
 import { PATH_TYPES, PATH_MODES, createPath } from '../engine/PathSystem.js';
@@ -305,6 +306,7 @@ export class WorldEditor {
 
   update(dt = 0) {
     this.orbit.update();
+    this._fitBuilds(dt || 0.016);
     if (this.weatherPreviewOn && this.weatherPreview) {
       this.weatherPreview.game.spawnBaseY = this.terrain.heightAt(0, 0) || 0;
       // La nieve se genera sobre el terreno visible, no sobre la cámara (que
@@ -362,7 +364,30 @@ export class WorldEditor {
       if (ent.active === false || ent.visible === false) continue;
       this.entityGroup.add(buildEntityObject(ent, this.project, { editor: true }));
     }
+    this._fitSig = '';
+    this._fitT = 0;
+    this._fitBuilds(1);
     this.refreshHandles();
+  }
+
+  // Igual que en Escena y en el juego: las paredes recortan los suelos donde se tocan,
+  // el último muro manda en las esquinas y el techo tapa la punta del muro de abajo.
+  _fitBuilds(dt) {
+    this._fitT = (this._fitT || 0) - dt;
+    if (this._fitT > 0 || !this.entityGroup) return;
+    this._fitT = 0.5;
+    const list = [];
+    let sig = '';
+    for (const o of this.entityGroup.children) {   // en orden de colocación: el último muro manda en las esquinas
+      if (!o.userData.buildPiece) continue;
+      list.push(o);
+      let n = 0;
+      o.traverse((m) => { if (m.isMesh) n++; });   // los modelos de las Parts llegan más tarde
+      sig += o.id + ':' + n + ';';
+    }
+    if (sig === this._fitSig) return;
+    this._fitSig = sig;
+    try { fitFloorsToWalls(list); } catch (e) { console.warn('Suelos:', e); }
   }
 
   // ---------- Táctil ----------

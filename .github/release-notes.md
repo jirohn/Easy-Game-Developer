@@ -6,6 +6,10 @@
 - **Android**: `EasyGameDeveloper-…-Android.apk` (en el móvil, permite «instalar apps de origen desconocido»).
 
 ### Novedades
+- 🌍 **El editor de Mundo muestra las construcciones igual que Escena**: aplica los mismos recortes entre piezas (las paredes cortan el suelo donde se tocan, el último muro manda en las esquinas y el techo tapa la punta del muro de abajo). Antes en Mundo se veían los suelos y muros solapados.
+  - Los recortes solo se hacen donde una pared toca de verdad la pieza; si no hay nada, no se recorta.
+
+### Anteriores (v0.1.39)
 - 🎨 **Capas de pintura que se pueden volver a elegir**: lista de capas en el inspector; pulsa una para seguir pintando con ella. Cada pieza recuerda su capa activa (antes, al pintar otra pieza se creaban capas nuevas). ▲▼ para ordenar cuál se ve encima.
 - 🧱 **La pintura respeta el relieve del objeto**: usa su normal map (o bump map) y su oclusión, así que en un muro de ladrillos la pintura y el musgo también se hunden en las juntas.
 - 🐞 Quitado un «null» que aparecía en el inspector de piezas modulares sin variantes.
