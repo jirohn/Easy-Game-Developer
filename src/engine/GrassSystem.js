@@ -35,7 +35,8 @@ function bladeGeometry(base, tip) {
   const cb = new THREE.Color(base), ct = new THREE.Color(tip);
   for (let i = 0; i <= segs; i++) {
     const t = i / segs, w = 0.5 * (1 - t) * (1 - t * 0.2), bend = t * t * 0.25;
-    const c = cb.clone().lerp(ct, Math.pow(t, 0.8));
+    const ao = 0.58 + 0.42 * Math.pow(t, 0.7);
+    const c = cb.clone().lerp(ct, Math.pow(t, 0.8)).multiplyScalar(ao);
     for (const s of [-1, 1]) {
       if (i === segs && s === 1) continue;
       pos.push(i === segs ? 0 : s * w, t, bend);
@@ -175,7 +176,6 @@ export class GrassField {
       mesh.castShadow = false;
       mesh.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
       mesh.frustumCulled = true;
-      mesh.onBeforeRender = () => { GRASS_UNIFORMS.time.value = performance.now() / 1000; };
       mesh.userData.cullKind = 'grass';
       mesh.userData.cullC = mesh.boundingSphere.center;
       mesh.userData.cullR = mesh.boundingSphere.radius;

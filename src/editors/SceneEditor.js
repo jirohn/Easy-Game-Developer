@@ -34,6 +34,7 @@ import { clone, DEG, round, disposeObject, uid } from '../engine/utils.js';
 import { ensureProjectParts, pickVariant } from '../engine/PartSystem.js';
 import { PAINT_BRUSHES, PAINT_BLENDS, newPaintLayer, newStroke, applyEntityPaint, migratePaint, paintStrokeCount } from '../engine/PaintSystem.js';
 import { el, section, row, button, num, text, color, check, select, vec3, listItem, clear, hint, slider, help, searchSelect } from '../ui/ui.js';
+import { inspectorTabs } from '../ui/InspectorTabs.js';
 
 export class SceneEditor {
   constructor(app) {
@@ -81,6 +82,9 @@ export class SceneEditor {
     this.paintBrush = 'spray';
     this.paintLayerId = '';
     this.paintSettings = { color: '#ffffff', opacity: 0.85, size: 0.9, roughness: 0.85, metalness: 0, emissive: '#000000', emissiveIntensity: 0, repeat: 1, texOffset: [0, 0], texRotation: 0, asset: '', normalMap: '', blend: 'normal' };
+    this.leftTab = 'create';
+    this.inspTab = 'object';
+    this.multiTab = 'common';
   }
 
   get project() { return this.app.project; }
@@ -266,7 +270,7 @@ export class SceneEditor {
     const chars = this.project.characters || [];
     const charOptions = { __default__: 'Personaje genérico', ...Object.fromEntries(chars.map((c) => [c.id, c.name || 'Personaje'])) };
     const charId = chars.some((c) => c.id === this.testCharId) ? this.testCharId : '__default__';
-    const sec = section('TEST PHYSICS', help(
+    const sec = section('TEST PHYSICS', { collapsible: true, open: !!this.testShape, key: 'scene:test-physics', badge: this.testShape ? (this.testPhysicsOn ? 'ON' : 'Listo') : '' }, help(
       `**Test Physics**
 Prueba físicas en la escena sin lanzar el juego.
 
@@ -2097,66 +2101,75 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
     const add = (label, type, extra) => button(label, () => this.addEntity(type, extra));
     const propSel = select(Object.entries(PROPS).map(([k, v]) => [k, v.name]), 'tree', () => {});
     const modelSel = select((this.project.models || []).map((m) => [m.id, (m.kind === 'character' ? '🧍 ' : '📦 ') + m.name]), this.project.models?.[0]?.id, () => {});
-    L.append(
-      // física de lo que se añade: vale para primitivas, decorado, modelos 3D y objetos compuestos
-      section('⚙️ Al añadir objetos', help("**Qué hace esta sección**\nDefine la física por defecto que tendrán los objetos nuevos que añadas desde el panel izquierdo (primitivas, decorado y modelos 3D).\n\n**Controles**\n- **Física**: elige entre `Estático` (no se mueve, actúa como escenario) o `Dinámico` (tiene física: cae, rueda, se apila y puede ser empujado).\n- **Preview physics**: activa una vista previa para comprobar el comportamiento físico.\n\n**Consejo**\nEsta configuración se aplica al crear objetos. Después puedes cambiar la física de cada objeto individualmente desde el Inspector, en la sección de Juego/Física.", "assets/hints/scene-add-physics.gif"),
-        row('Física', select({ static: '🧱 Estático', dynamic: '🎳 Dinámico (física)' }, this.addDynamic ? 'dynamic' : 'static', (v) => { this.addDynamic = v === 'dynamic'; })),
-        row('', check(this.physicsPreview, (v) => { this.physicsPreview = v; }, '👁️ Preview physics')),
-        hint('Se aplica a las primitivas, el decorado y los modelos 3D que añadas desde aquí. Dinámico: cae, rueda, se apila y se puede empujar. Cada objeto se puede cambiar luego en el inspector → Juego → Física.')),
-      section('Añadir primitiva', help("**Qué hace esta sección**\nPermite añadir formas básicas (primitivas) a la escena: cubo, esfera, cilindro, etc.\n\n**Cómo usarla**\n1. Pulsa el botón de la primitiva que quieras añadir.\n2. El objeto aparecerá en la escena y quedará seleccionado.\n3. Ajusta su posición, rotación, escala y material desde el Inspector.\n\n**Para qué sirve**\nLas primitivas son útiles para prototipar rápido, bloquear niveles, crear colisiones simples o construir geometría básica sin necesidad de importar modelos externos.", "assets/hints/scene-add-primitive.gif"), el('div', { class: 'grid-buttons' },
-        Object.entries(SHAPES).map(([k, v]) => add(v, 'primitive', { shape: k, name: v }))),
-),
-      section('🧱 Construcción modular', help("**Qué hace esta sección**\nAñade piezas de construcción modular al escenario: muros, suelos, techos, rampas y otras piezas encajables.\n\n**Cómo usarla**\n1. Elige la pieza que quieras colocar desde los botones disponibles.\n2. Colócala en la escena; después puedes moverla, rotarla y escalarla con las herramientas de transformación.\n3. En el Inspector puedes ajustar material, rotura y propiedades específicas de construcción.\n\n**Consejo**\nLas piezas modulares están pensadas para montar estructuras rápidamente manteniendo coherencia visual y de tamaño. Combínalas con prefabricados para acelerar el montaje de niveles.", "assets/hints/scene-add-build.gif"),
-        el('div', { class: 'grid-buttons' }, Object.entries(BUILD_PIECES).map(([k, v]) => button(v.icon + ' ' + v.name, () => this.addBuild(k), '', v.hint))),
-        row('Material', select(Object.entries(BUILD_MATERIALS).map(([k, v]) => [k, v.name]), this.buildMat, (v) => { this.buildMat = v; })),
-        row('', check(this.buildBreakable, (v) => { this.buildBreakable = v; }, 'Rompible')),
-        row('Relleno al escalar', select({ off: 'No (estirar la pieza)', on: 'Sí (añadir Parts)' }, this.buildFill ? 'on' : 'off', (v) => { this.buildFill = v === 'on'; })),
-        row('Hacia', select([['auto', 'Según el lado que agarres'], ['x', '→ +X'], ['-x', '← −X'], ['z', '+Z'], ['-z', '−Z'], ['y', '↑ +Y (apilar)']], this.buildFillDir, (v) => { this.buildFillDir = v; })),
-        row('Prefabricado', select(Object.entries(PREFABS).map(([k, v]) => [k, v.name]), this.prefabKey, (v) => { this.prefabKey = v; }),
-          select([[0, '0°'], [90, '90°'], [180, '180°'], [270, '270°']], this.prefabRot, (v) => { this.prefabRot = +v; })),
-        button('Colocar prefabricado', () => this.addPrefab(this.prefabKey), 'primary block'),
-        hint(`Medidas estándar: celdas de ${MODULE.cell} m y plantas de ${MODULE.height} m. Las piezas se mueven de 1 en 1 m y giran 90°. Con «Relleno al escalar» activo, una Part seleccionada muestra agarres cian en sus esquinas: arrastra uno para ampliarla en cuadrado. R añade copias hacia el lado del gizmo que agarres, conservando las coordenadas exactas de la original. Al ampliar una copia se desvincula del grupo, así puedes hacer una L en vez de rellenar todo. El selector «Hacia» y los botones son direcciones del mundo: +X siempre es +X aunque la pieza esté girada.`)),
-      (() => {
-        const custom = ensureProjectParts(this.project).filter((p) => p.active !== false && !BUILD_PIECES[p.id]);
-        if (!custom.length) return '';
-        return section('🧩 Parts del proyecto', help("**Parts del proyecto**\nPiezas creadas o editadas en 🧩 Parts. Al colocarlas se elige una variante automáticamente (al azar o por turnos); puedes fijarla después en el inspector.", "assets/hints/scene-add-build.gif"),
-          el('div', { class: 'grid-buttons' }, custom.map((p) => button('🧩 ' + p.name, () => this.addBuild(p.id, p.id, pickVariant(p)), '', `Colocar «${p.name}»${p.variants?.length ? ` (${p.variants.length} variantes)` : ''}`))),
-          hint('Cada pieza guarda su variante y su pintura de forma independiente. Pinta con 🎨 Pintar o desde el inspector → Pintura.'));
-      })(),
-      section('🚗 Vehículos', help("**Qué hace esta sección**\nAñade vehículos a la escena desde el catálogo de vehículos disponibles.\n\n**Cómo usarla**\n1. Pulsa el botón del vehículo que quieras añadir.\n2. Colócalo en la escena y ajusta su transformación en el Inspector.\n3. En el juego, el jugador puede subir al vehículo con la tecla **E** (según la configuración del vehículo).\n\n**Consejo**\nComprueba la orientación y la altura del vehículo respecto al suelo para que la entrada y la conducción funcionen correctamente al probar la escena.", "assets/hints/scene-add-vehicle.gif"), el('div', { class: 'grid-buttons' },
-        Object.entries(VEHICLE_KINDS).map(([k, v]) => add({ car: '🚗', buggy: '🏎️', boat: '🚤', helicopter: '🚁', plane: '✈️' }[k] + ' ' + v.name, 'vehicle', { name: v.name, vehicle: { kind: k } })) ),
-        hint('En el juego: acércate y pulsa E para subir o bajar. La lancha necesita agua.')),
-      section('Añadir elemento', help("**Qué hace esta sección**\nAñade elementos de gameplay y de escena: personajes/NPCs, recogibles, luces, zonas, puntos de inicio, partículas y otros elementos interactivos.\n\n**Cómo usarla**\n1. Selecciona el tipo de elemento que quieres añadir.\n2. El elemento se crea en la escena y puedes seleccionarlo en la jerarquía o en el viewport.\n3. Configura sus propiedades específicas en el Inspector (por ejemplo, intensidad en luces, comportamiento en NPCs, tipo en recogibles, etc.).\n\n**Consejo**\nUsa esta sección para montar la lógica y ambientación de la escena: iluminación, puntos de spawn, triggers/zonas y objetos interactivos.", "assets/hints/scene-add-element.gif"), el('div', { class: 'grid-buttons' },
-        add('🧍 Personaje', 'npc', { name: 'NPC' }), add('✦ Recogible', 'pickup'), add('💡 Luz', 'light'),
-        add('▢ Zona', 'trigger'), add('⚑ Inicio', 'spawn'), add('✦ Partículas', 'particles')),
-        row('Decorado', propSel, button('Añadir', () => this.addEntity('prop', { prop: propSel.value, name: PROPS[propSel.value].name }))),
-        (this.project.models || []).length ? row('Modelo 3D', modelSel, button('Añadir', () => {
-          const m = this.project.models.find((x) => x.id === modelSel.value);
-          if (!m) return;
-          if (m.kind === 'character') {
-            let c = this.project.characters.find((x) => x.modelId === m.id);
-            if (!c) { c = createCharacter(m.name); c.modelId = m.id; this.project.characters.push(c); }
-            this.addEntity('npc', { name: m.name, characterId: c.id });
-          } else this.addEntity('model', { name: m.name, modelId: m.id, anim: 'idle' });
-        })) : null,
-        button('✨ Crear objeto con IA', () => openAIDialog({
-          title: 'Crear objeto 3D',
-          intro: 'Describe un objeto para la escena. La IA lo modela con piezas y se coloca en el centro de la vista.',
-          placeholder: 'Ej.: una fuente de piedra con agua azul y un pilar central',
-          examples: ['Un carro de madera con dos ruedas', 'Un puesto de mercado con toldo de rayas', 'Una estatua de un guerrero sobre un pedestal', 'Un banco de parque', 'Un barco de pesca pequeño'],
-          run: async (prompt) => {
-            const o = await aiGenerateObject(prompt);
-            this.addEntity('composite', { name: o.name, parts: o.parts, collidable: o.collidable });
-            return `«${o.name}» creado con ${o.parts.length} piezas`;
-          },
-        }), 'block')),
-    );
-    this.outliner = el('div', { class: 'list' });
-    const search = text(this.filter, (v) => { this.filter = v; this.renderOutliner(); }, { placeholder: 'Buscar...', live: true });
-    // si hay un panel mostrando 🌳 Jerarquía, la lista va allí; si no, al final de las herramientas
     const hier = this.app.areas?.shown('hierarchy') ? this.app.areas.node('hierarchy') : null;
-    (hier ? { append: (x) => hier.replaceChildren(x) } : L).append(section(`Objetos de la escena (${this.project.entities.length})`, help("**Qué hace esta sección**\nLa Jerarquía muestra todos los objetos presentes en la escena actual en forma de lista.\n\n**Qué puedes hacer**\n- **Seleccionar** un objeto para editarlo en el Inspector.\n- **Buscar/filtrar** objetos cuando la escena tiene muchos elementos.\n- **Organizar** y localizar rápidamente entidades por nombre o tipo.\n- **Cambiar selección múltiple** para editar varios objetos a la vez.\n\n**Consejo**\nSi no encuentras un objeto en el viewport, búscalo en la jerarquía: es la forma más rápida de seleccionarlo y centrarte en sus propiedades.", "assets/hints/scene-hierarchy.gif"), search, el('div', { style: { height: '6px' } }), this.outliner));
-    this.renderOutliner();
+    if (!hier) {
+      L.append(inspectorTabs([
+        { id: 'create', icon: '➕', label: 'Añadir' },
+        { id: 'scene', icon: '🗂️', label: 'Escena', badge: this.project.entities.length },
+      ], this.leftTab, (id) => { this.leftTab = id; this.renderLeft(); }));
+    } else if (this.leftTab === 'scene') {
+      this.leftTab = 'create';
+    }
+
+    if (hier || this.leftTab === 'create') {
+      const custom = ensureProjectParts(this.project).filter((p) => p.active !== false && !BUILD_PIECES[p.id]);
+      L.append(
+        section('Añadir elemento', { collapsible: true, open: true, key: 'scene:add-elem' }, help("**Qué hace esta sección**\nAñade elementos de gameplay y de escena: personajes/NPCs, recogibles, luces, zonas, puntos de inicio, partículas y otros elementos interactivos.\n\n**Cómo usarla**\n1. Selecciona el tipo de elemento que quieres añadir.\n2. El elemento se crea en la escena y puedes seleccionarlo en la jerarquía o en el viewport.\n3. Configura sus propiedades específicas en el Inspector (por ejemplo, intensidad en luces, comportamiento en NPCs, tipo en recogibles, etc.).\n\n**Consejo**\nUsa esta sección para montar la lógica y ambientación de la escena: iluminación, puntos de spawn, triggers/zonas y objetos interactivos.", "assets/hints/scene-add-element.gif"), el('div', { class: 'grid-buttons' },
+          add('🧍 Personaje', 'npc', { name: 'NPC' }), add('✦ Recogible', 'pickup'), add('💡 Luz', 'light'),
+          add('▢ Zona', 'trigger'), add('⚑ Inicio', 'spawn'), add('✦ Partículas', 'particles')),
+          row('Decorado', propSel, button('Añadir', () => this.addEntity('prop', { prop: propSel.value, name: PROPS[propSel.value].name }))),
+          (this.project.models || []).length ? row('Modelo 3D', modelSel, button('Añadir', () => {
+            const m = this.project.models.find((x) => x.id === modelSel.value);
+            if (!m) return;
+            if (m.kind === 'character') {
+              let c = this.project.characters.find((x) => x.modelId === m.id);
+              if (!c) { c = createCharacter(m.name); c.modelId = m.id; this.project.characters.push(c); }
+              this.addEntity('npc', { name: m.name, characterId: c.id });
+            } else this.addEntity('model', { name: m.name, modelId: m.id, anim: 'idle' });
+          })) : null,
+          button('✨ Crear objeto con IA', () => openAIDialog({
+            title: 'Crear objeto 3D',
+            intro: 'Describe un objeto para la escena. La IA lo modela con piezas y se coloca en el centro de la vista.',
+            placeholder: 'Ej.: una fuente de piedra con agua azul y un pilar central',
+            examples: ['Un carro de madera con dos ruedas', 'Un puesto de mercado con toldo de rayas', 'Una estatua de un guerrero sobre un pedestal', 'Un banco de parque', 'Un barco de pesca pequeño'],
+            run: async (prompt) => {
+              const o = await aiGenerateObject(prompt);
+              this.addEntity('composite', { name: o.name, parts: o.parts, collidable: o.collidable });
+              return `«${o.name}» creado con ${o.parts.length} piezas`;
+            },
+          }), 'block')),
+        section('Añadir primitiva', { collapsible: true, open: true, key: 'scene:add-prim' }, help("**Qué hace esta sección**\nPermite añadir formas básicas (primitivas) a la escena: cubo, esfera, cilindro, etc.\n\n**Cómo usarla**\n1. Pulsa el botón de la primitiva que quieras añadir.\n2. El objeto aparecerá en la escena y quedará seleccionado.\n3. Ajusta su posición, rotación, escala y material desde el Inspector.\n\n**Para qué sirve**\nLas primitivas son útiles para prototipar rápido, bloquear niveles, crear colisiones simples o construir geometría básica sin necesidad de importar modelos externos.", "assets/hints/scene-add-primitive.gif"), el('div', { class: 'grid-buttons' },
+          Object.entries(SHAPES).map(([k, v]) => add(v, 'primitive', { shape: k, name: v })))),
+        section('🧱 Construcción modular', { collapsible: true, open: false, key: 'scene:add-build' }, help("**Qué hace esta sección**\nAñade piezas de construcción modular al escenario: muros, suelos, techos, rampas y otras piezas encajables.\n\n**Cómo usarla**\n1. Elige la pieza que quieras colocar desde los botones disponibles.\n2. Colócala en la escena; después puedes moverla, rotarla y escalarla con las herramientas de transformación.\n3. En el Inspector puedes ajustar material, rotura y propiedades específicas de construcción.\n\n**Consejo**\nLas piezas modulares están pensadas para montar estructuras rápidamente manteniendo coherencia visual y de tamaño. Combínalas con prefabricados para acelerar el montaje de niveles.", "assets/hints/scene-add-build.gif"),
+          el('div', { class: 'grid-buttons' }, Object.entries(BUILD_PIECES).map(([k, v]) => button(v.icon + ' ' + v.name, () => this.addBuild(k), '', v.hint))),
+          row('Material', select(Object.entries(BUILD_MATERIALS).map(([k, v]) => [k, v.name]), this.buildMat, (v) => { this.buildMat = v; })),
+          row('', check(this.buildBreakable, (v) => { this.buildBreakable = v; }, 'Rompible')),
+          row('Relleno al escalar', select({ off: 'No (estirar la pieza)', on: 'Sí (añadir Parts)' }, this.buildFill ? 'on' : 'off', (v) => { this.buildFill = v === 'on'; })),
+          row('Hacia', select([['auto', 'Según el lado que agarres'], ['x', '→ +X'], ['-x', '← −X'], ['z', '+Z'], ['-z', '−Z'], ['y', '↑ +Y (apilar)']], this.buildFillDir, (v) => { this.buildFillDir = v; })),
+          row('Prefabricado', select(Object.entries(PREFABS).map(([k, v]) => [k, v.name]), this.prefabKey, (v) => { this.prefabKey = v; }),
+            select([[0, '0°'], [90, '90°'], [180, '180°'], [270, '270°']], this.prefabRot, (v) => { this.prefabRot = +v; })),
+          button('Colocar prefabricado', () => this.addPrefab(this.prefabKey), 'primary block'),
+          hint(`Rejilla de ${MODULE.cell} m × ${MODULE.height} m. Con «Relleno al escalar», arrastra las esquinas o R para ampliar.`)),
+        custom.length ? section('🧩 Parts del proyecto', { collapsible: true, open: true, badge: custom.length, key: 'scene:add-parts' }, help("**Parts del proyecto**\nPiezas creadas o editadas en 🧩 Parts. Al colocarlas se elige una variante automáticamente (al azar o por turnos); puedes fijarla después en el inspector.", "assets/hints/scene-add-build.gif"),
+          el('div', { class: 'grid-buttons' }, custom.map((p) => button('🧩 ' + p.name, () => this.addBuild(p.id, p.id, pickVariant(p)), '', `Colocar «${p.name}»${p.variants?.length ? ` (${p.variants.length} variantes)` : ''}`)))) : null,
+        section('🚗 Vehículos', { collapsible: true, open: false, key: 'scene:add-veh' }, help("**Qué hace esta sección**\nAñade vehículos a la escena desde el catálogo de vehículos disponibles.\n\n**Cómo usarla**\n1. Pulsa el botón del vehículo que quieras añadir.\n2. Colócalo en la escena y ajusta su transformación en el Inspector.\n3. En el juego, el jugador puede subir al vehículo con la tecla **E** (según la configuración del vehículo).\n\n**Consejo**\nComprueba la orientación y la altura del vehículo respecto al suelo para que la entrada y la conducción funcionen correctamente al probar la escena.", "assets/hints/scene-add-vehicle.gif"), el('div', { class: 'grid-buttons' },
+          Object.entries(VEHICLE_KINDS).map(([k, v]) => add({ car: '🚗', buggy: '🏎️', boat: '🚤', helicopter: '🚁', plane: '✈️' }[k] + ' ' + v.name, 'vehicle', { name: v.name, vehicle: { kind: k } }))),
+          hint('Pulsa E cerca para subir/bajar. La lancha necesita agua.')),
+        section('⚙️ Al añadir objetos', { collapsible: true, open: false, key: 'scene:add-phys' }, help("**Qué hace esta sección**\nDefine la física por defecto que tendrán los objetos nuevos que añadas desde el panel izquierdo (primitivas, decorado y modelos 3D).\n\n**Controles**\n- **Física**: elige entre `Estático` (no se mueve, actúa como escenario) o `Dinámico` (tiene física: cae, rueda, se apila y puede ser empujado).\n- **Preview physics**: activa una vista previa para comprobar el comportamiento físico.\n\n**Consejo**\nEsta configuración se aplica al crear objetos. Después puedes cambiar la física de cada objeto individualmente desde el Inspector, en la sección de Juego/Física.", "assets/hints/scene-add-physics.gif"),
+          row('Física', select({ static: '🧱 Estático', dynamic: '🎳 Dinámico (física)' }, this.addDynamic ? 'dynamic' : 'static', (v) => { this.addDynamic = v === 'dynamic'; })),
+          row('', check(this.physicsPreview, (v) => { this.physicsPreview = v; }, '👁️ Preview physics'))),
+      );
+    }
+
+    if (hier || this.leftTab === 'scene') {
+      this.outliner = el('div', { class: 'list' });
+      const search = text(this.filter, (v) => { this.filter = v; this.renderOutliner(); }, { placeholder: 'Buscar...', live: true });
+      const hierSec = section(`Objetos de la escena (${this.project.entities.length})`, help("**Qué hace esta sección**\nLa Jerarquía muestra todos los objetos presentes en la escena actual en forma de lista.\n\n**Qué puedes hacer**\n- **Seleccionar** un objeto para editarlo en el Inspector.\n- **Buscar/filtrar** objetos cuando la escena tiene muchos elementos.\n- **Organizar** y localizar rápidamente entidades por nombre o tipo.\n- **Cambiar selección múltiple** para editar varios objetos a la vez.\n\n**Consejo**\nSi no encuentras un objeto en el viewport, búscalo en la jerarquía: es la forma más rápida de seleccionarlo y centrarte en sus propiedades.", "assets/hints/scene-hierarchy.gif"), search, el('div', { style: { height: '6px' } }), this.outliner);
+      (hier ? { append: (x) => hier.replaceChildren(x) } : L).append(hierSec);
+      this.renderOutliner();
+    } else {
+      this.outliner = null;
+    }
   }
 
   renderOutliner() {
@@ -2236,103 +2249,111 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
         for (const x of ents) { x.position[axis] = round(x.position[axis] + d); this.objects.get(x.id)?.position.setComponent(axis, x.position[axis]); }
         apply('Mover selección');
       };
-      R.append(section(`🔲 ${ents.length} objetos seleccionados`, help("**Inspector de selección múltiple**\nTienes varios objetos seleccionados a la vez.\n\n**Qué puedes hacer aqu?**\n- Ver un resumen de cuántos objetos hay seleccionados y de qué tipos.\n- Editar propiedades comunes (como posición/transformación) aplicándolas a todos.\n- Cambiar ajustes compartidos sin tener que ir objeto por objeto.\n\n**Consejo**\nUsa selección múltiple para alinear, mover o configurar en bloque grupos de objetos similares.", "assets/hints/scene-inspector-multi.gif"),
-        el('div', { class: 'tags' }, ...Object.entries(counts).map(([t, n]) => el('span', { class: 'tag' }, `${ENTITY_TYPES[t]?.icon || ''} ${n} ${ENTITY_TYPES[t]?.name || t}`))),
-        row('Centro X', num(round(c.x, 2), (v) => move(0, v), { step: 0.5 })),
-        row('Centro Y', num(round(c.y, 2), (v) => move(1, v), { step: 0.5 })),
-        row('Centro Z', num(round(c.z, 2), (v) => move(2, v), { step: 0.5 })),
-        el('div', { class: 'btn-row' },
-          button('📍 Al suelo', () => {
-            for (const x of ents) { const o = this.objects.get(x.id); const b = new THREE.Box3().setFromObject(o); const gy = this.terrain.heightAt(o.position.x, o.position.z); const dy = gy - b.min.y; o.position.y += dy; x.position[1] = round(o.position.y); }
-            apply('Poner en el suelo');
-          }, 'small', 'Apoya cada objeto en el terreno'),
-          button('Enfocar', () => this.focusSelected(), 'small'),
-          button('Duplicar', () => this.duplicateSelected(), 'small'),
-          button('Borrar', () => this.deleteSelected(), 'small danger')),
-        el('div', { class: 'btn-row' }, button('⭐ Guardar en la galería', () => this.saveToGallery(), 'small', 'Guarda estos objetos juntos para usarlos en otros proyectos')),
-        hint('Los campos con «-» tienen valores distintos: elige uno y se aplica a todos con un solo deshacer. Mueve, rota o escala el grupo con el gizmo (W/E/R).')));
+      const hasMultiModel = all(['model', 'prop', 'build', 'vehicle', 'primitive', 'composite']) && !only('model');
+      const mTabs = [
+        { id: 'common', icon: '📝', label: 'Común', badge: ents.length },
+        { id: 'transform', icon: '✥', label: 'Transformar' },
+        ...(hasMultiModel ? [{ id: 'model', icon: '📦', label: 'Modelo', adv: true }] : []),
+      ];
+      if (!mTabs.some((x) => x.id === this.multiTab)) this.multiTab = 'common';
+      R.append(inspectorTabs(mTabs, this.multiTab, (id) => { this.multiTab = id; this.renderInspector(); }));
 
-      const common = section('📝 Común', help("**Propiedades comunes**\nEsta sección muestra propiedades que comparten los objetos seleccionados.\n\n**Uso**\n- Los cambios que hagas aqué se aplican a todos los objetos de la selección.\n- Si un valor es distinto entre objetos, puede mostrarse como mixto; al editarlo, lo unificas para todos.\n\n**Consejo**\nÚtil para renombrar en lote, ajustar materiales/comportamientos comunes o aplicar el mismo estado físico a varios objetos.", "assets/hints/scene-inspector-common.gif"));
-      common.append(
-        row('', mixedCheck(ents, (x) => x.active !== false, (v) => setEach((x) => { x.active = v; }, 'Activo de la selección'), 'Activo')),
-        row('', mixedCheck(ents, (x) => x.visible !== false, (v) => setEach((x) => { x.visible = v; const o = this.objects.get(x.id); if (o) o.visible = v; }, 'Visibilidad de la selección'), 'Visible')),
-        row('Nombre', mixedText(ents, (x) => x.name, (v) => setEach((x) => { x.name = v; }, 'Renombrar selección'))),
-        row('Vida', mixedNum(ents, (x) => x.props.health || 0, (v) => setEach((x) => { x.props.health = Math.max(0, v); }, 'Vida de la selección'), { step: 5, min: 0 })),
-        row('', mixedCheck(ents, (x) => x.collidable, (v) => setEach((x) => { x.collidable = v; }, 'Colisión de la selección'), 'Colisionable (sólido)')),
-        row('', mixedCheck(ents, (x) => x.visible !== false, (v) => setEach((x) => { x.visible = v; }, 'Visibilidad de la selección'), 'Visible durante el juego')));
-      if (all(['primitive', 'light', 'trigger'])) common.append(row('Color', mixedColor(ents, (x) => x.color, (v) => setEach((x) => { x.color = v; }, 'Color de la selección', true))));
-      if (all(['prop', 'primitive', 'model', 'composite', 'build'])) {
-        common.append(row('Física', mixedSelect({ static: 'Estático', dynamic: 'Dinámico (con física)' }, ents,
-          (x) => x.physics?.mode === 'dynamic' ? 'dynamic' : 'static',
-          (v) => setEach((x) => { x.physics = { ...(x.physics || {}), mode: v }; }, 'Física de la selección', true))));
-      }
-      R.append(common);
+      if (this.multiTab === 'common') {
+        R.append(section(`🔲 ${ents.length} objetos seleccionados`, help("**Inspector de selección múltiple**\nTienes varios objetos seleccionados a la vez.\n\n**Qué puedes hacer aquí**\n- Ver un resumen de cuántos objetos hay seleccionados y de qué tipos.\n- Editar propiedades comunes aplicándolas a todos.\n\n**Consejo**\nUsa selección múltiple para alinear, mover o configurar en bloque grupos de objetos similares.", "assets/hints/scene-inspector-multi.gif"),
+          el('div', { class: 'tags' }, ...Object.entries(counts).map(([t, n]) => el('span', { class: 'tag' }, `${ENTITY_TYPES[t]?.icon || ''} ${n} ${ENTITY_TYPES[t]?.name || t}`))),
+          el('div', { class: 'btn-row' },
+            button('📍 Al suelo', () => {
+              for (const x of ents) { const o = this.objects.get(x.id); const b = new THREE.Box3().setFromObject(o); const gy = this.terrain.heightAt(o.position.x, o.position.z); const dy = gy - b.min.y; o.position.y += dy; x.position[1] = round(o.position.y); }
+              apply('Poner en el suelo');
+            }, 'small', 'Apoya cada objeto en el terreno'),
+            button('Enfocar', () => this.focusSelected(), 'small'),
+            button('Duplicar', () => this.duplicateSelected(), 'small'),
+            button('Borrar', () => this.deleteSelected(), 'small danger')),
+          el('div', { class: 'btn-row' }, button('⭐ Guardar en la galería', () => this.saveToGallery(), 'small', 'Guarda estos objetos juntos para usarlos en otros proyectos'))));
 
-      const selRow = (label, options, get, set) => row(label, mixedSelect(options, ents, get, set));
-      const numRow = (label, get, set, opts) => row(label, mixedNum(ents, get, set, opts));
-      if (only('primitive')) R.append(section('■ Primitivas', help("**Primitivas (selección)**\nAjustes específicos para los objetos de tipo primitiva dentro de tu selección.\n\n**Qué puedes editar**\n- Parámetros propios de la forma/primitiva según el tipo.\n- Propiedades visuales o de tamaño aplicables a esas primitivas.\n\n**Consejo**\nSi mezclas tipos distintos en la selección, esta sección solo afecta a las primitivas seleccionadas.", "assets/hints/scene-inspector-primitives.gif"),
-        selRow('Forma', SHAPES, (x) => x.shape, (v) => setEach((x) => { x.shape = v; }, 'Forma de la selección', true))));
-      if (only('build')) R.append(section(`🧱 Pieza modular · ${ents.length} seleccionadas`, help("**Pieza modular (varias a la vez)**\nTodo lo que cambies aquí se aplica a todas las piezas seleccionadas: pieza, material, variante, relleno, trozos, rompible y ajuste a la rejilla. Si un valor sale «-», es que no todas lo tienen igual.\n\n**Qué puedes editar**\n- Propiedades de la pieza modular (material, comportamiento de rotura, opciones de construcción según pieza).\n- Ajustes comunes a todas las piezas modulares seleccionadas.\n\n**Consejo**\nUsa esta sección para cambiar en bloque materiales o comportamiento de varias piezas de una estructura.", "assets/hints/scene-inspector-build.gif"),
-        selRow('Pieza', Object.entries(BUILD_PIECES).map(([k, v]) => [k, v.name]), (x) => x.piece, (v) => setEach((x) => { x.piece = v; syncBuildHealth(x); }, 'Pieza de la selección', true)),
-        selRow('Material', Object.entries(BUILD_MATERIALS).map(([k, v]) => [k, v.name]), (x) => x.material, (v) => setEach((x) => { x.material = v; syncBuildHealth(x); }, 'Material de la selección', true)),
-        // variante (si todas usan la misma pieza de 🧩 Parts con variantes)
-        (() => {
-          const pid = ents[0].partId;
-          const part = pid && ents.every((x) => x.partId === pid) ? this.project.parts?.find((x) => x.id === pid) : null;
-          if (!part?.variants?.length) return null;
-          return selRow('Variante', [['', 'Aleatoria (por id)'], ...part.variants.map((v) => [v.id, v.name])], (x) => x.variant || '', (v) => setEach((x) => { x.variant = v; }, 'Variante de la selección', true));
-        })(),
-        selRow('Relleno al escalar', [['off', 'No (estirar)'], ['on', 'Sí (añadir Parts)']], (x) => (this.fillEnabled(x) ? 'on' : 'off'), (v) => { setEach((x) => { x.fillMode = v; }, 'Relleno de la selección'); this.drawFillCorners?.(); }),
-        selRow('Hacia', [['auto', 'Según el lado que agarres'], ['x', '→ +X'], ['-x', '← −X'], ['z', '+Z'], ['-z', '−Z'], ['y', '↑ +Y (apilar)']], (x) => x.fillDir || this.buildFillDir, (v) => setEach((x) => { x.fillDir = v; }, 'Dirección del relleno de la selección')),
-        // trozos 2×2: si todas son partibles y del mismo tipo de corte (muros con muros, suelos/tejados con suelos/tejados)
-        ents.every((x) => splittable(x)) && new Set(ents.map((x) => SPLIT_PIECES[x.piece])).size === 1
-          ? this.cellsEditor(ents, (label) => apply(label, true))
-          : (ents.some((x) => splittable(x)) ? hint('Para partir en trozos a la vez, selecciona solo muros o solo suelos/tejados.') : null),
-        row('', mixedCheck(ents, (x) => x.breakable, (v) => setEach((x) => { x.breakable = v; syncBuildHealth(x); }, 'Rompible', true), 'Rompible')),
-        (() => {
-          const hp = ents.filter((x) => x.breakable).map((x) => x.props.health || 0);
-          if (!hp.length) return hint('Irrompibles: ninguna arma las destruye.');
-          const lo = Math.min(...hp), hi = Math.max(...hp);
-          return hint(`Resistencia: ${lo === hi ? lo : `${lo}–${hi}`} de vida${hp.length < ents.length ? ` (${ents.length - hp.length} irrompibles)` : ''}.`);
-        })(),
-        el('div', { class: 'btn-row' },
-          button('Ajustar a la rejilla', () => setEach((x) => { const r = x.rotation[1]; x.position = snapPiece(x.piece, x.position[0], x.position[1], x.position[2], r); x.rotation = [0, Math.round(r / 90) * 90, 0]; }, 'Ajustar selección a la rejilla', true), 'small', 'Encaja todas las piezas seleccionadas en la rejilla'),
-          ents.some((x) => x.partId) ? button('↺ Volver a la geometría original', () => setEach((x) => { delete x.partId; }, 'Geometría original', true), 'small', 'Deja de usar la definición de 🧩 Parts y recupera la pieza original') : null)));
-      if (only('model')) R.append(section('📦 Modelos 3D', help("**Modelos 3D (selección)**\nAjustes para entidades basadas en modelos 3D dentro de la selección.\n\n**Qué puedes editar**\n- Propiedades comunes de los modelos seleccionados.\n- Reemplazo o ajustes de modelo según las opciones disponibles.\n\n**Consejo**\nSi quieres cambiar el modelo en varios objetos a la vez, usa la sección de reemplazo de modelo en el inspector.", "assets/hints/scene-inspector-models.gif"),
-        selRow('Modelo', (this.project.models || []).map((m) => [m.id, m.name]), (x) => x.modelId || '', (v) => setEach((x) => { x.modelId = v; }, 'Modelo de la selección', true)),
-        selRow('Animación', [['', '— ninguna —'], ...Object.entries(ANIM_SLOTS)], (x) => x.anim || '', (v) => setEach((x) => { x.anim = v; }, 'Animación de la selección'))));
-      if (only('prop')) R.append(section('🌲 Decorado', help("**Decorado (selección)**\nAjustes para objetos de decorado/props seleccionados.\n\n**Qué puedes editar**\n- Propiedades específicas del prop (tipo, variantes o ajustes disponibles).\n- Cambios aplicados a todos los props seleccionados.\n\n**Consejo**\nIdeal para ajustar grupos de elementos de ambientación sin editar uno por uno.", "assets/hints/scene-inspector-props.gif"),
-        selRow('Decorado', Object.entries(PROPS).map(([k, v]) => [k, v.name]), (x) => x.prop, (v) => setEach((x) => { x.prop = v; }, 'Decorado de la selección', true))));
-      if (only('npc')) R.append(section('🧍 Personajes', help("**Personajes (selección)**\nAjustes para NPCs/personajes seleccionados.\n\n**Qué puedes editar**\n- Propiedades comunes de personaje disponibles en la selección.\n- Configuración compartida para varios NPCs.\n\n**Consejo**\nÚtil para configurar en bloque comportamiento base, apariencia o parámetros comunes de un grupo de personajes.", "assets/hints/scene-inspector-npcs.gif"),
-        selRow('Personaje', this.project.characters.map((x) => [x.id, x.name]), (x) => x.characterId, (v) => setEach((x) => { x.characterId = v; }, 'Personaje de la selección', true))));
-      if (only('pickup')) R.append(section('✦ Recogibles', help("**Recogibles (selección)**\nAjustes para objetos recogibles seleccionados.\n\n**Qué puedes editar**\n- Propiedades comunes del recogible (tipo, valor/comportamiento según configuración).\n- Cambios aplicados a todos los recogibles seleccionados.\n\n**Consejo**\nUsa selección múltiple para configurar rápidamente grupos de monedas, objetos o ítems con el mismo comportamiento.", "assets/hints/scene-inspector-pickups.gif"),
-        selRow('Objeto', this.project.items.map((i) => [i.id, i.name]), (x) => x.itemId, (v) => setEach((x) => { x.itemId = v; }, 'Objeto de la selección', true)),
-        numRow('Cantidad', (x) => x.props.qty || 1, (v) => setEach((x) => { x.props.qty = Math.max(1, Math.round(v)); }, 'Cantidad'), { step: 1, min: 1 })));
-      if (only('light')) R.append(section('💡 Luces', help("**Luces (selección)**\nAjustes para luces seleccionadas.\n\n**Qué puedes editar**\n- Propiedades comunes de iluminación (intensidad, color, parámetros disponibles).\n- Cambios en bloque para varias luces.\n\n**Consejo**\nSelecciona varias luces para igualar intensidad o color y mantener coherencia en la iluminación de la escena.", "assets/hints/scene-inspector-lights.gif"),
-        numRow('Intensidad', (x) => x.light.intensity, (v) => setEach((x) => { x.light.intensity = v; }, 'Intensidad'), { step: 1, min: 0 }),
-        numRow('Alcance', (x) => x.light.distance, (v) => setEach((x) => { x.light.distance = v; }, 'Alcance'), { step: 1, min: 0 })));
-      if (only('vehicle')) R.append(section('🚗 Vehículos', help("**Vehículos (selección)**\nAjustes para vehículos seleccionados.\n\n**Qué puedes editar**\n- Propiedades comunes de los vehículos en la selección.\n- Configuración compartida según el tipo de vehículo.\n\n**Consejo**\nÚtil para ajustar varios vehículos a la vez antes de probar la escena en modo juego.", "assets/hints/scene-inspector-vehicles.gif"),
-        selRow('Tipo', Object.entries(VEHICLE_KINDS).map(([k, v]) => [k, v.name]), (x) => x.vehicle?.kind || 'car', (v) => setEach((x) => { x.vehicle = { ...(x.vehicle || {}), kind: v }; delete x.vehicle.color; delete x.vehicle.maxSpeed; }, 'Tipo de vehículo', true))));
-      if (only('composite')) R.append(section('🧩 Objetos compuestos', help("**Objetos compuestos (selección)**\nAjustes para objetos compuestos seleccionados.\n\n**Qué puedes editar**\n- Propiedades comunes del objeto compuesto como conjunto.\n- Para editar piezas internas individuales, entra en la edición específica de cada objeto compuesto.\n\n**Consejo**\nUsa esta sección para cambios globales del compuesto; para detalles finos, edita sus piezas por separado.", "assets/hints/scene-inspector-composite.gif"), hint('Edita las piezas de cada objeto por separado; aquí puedes cambiar su transformación, físicas y modelo.')));
+        const common = section('📝 Común', help("**Propiedades comunes**\nEsta sección muestra propiedades que comparten los objetos seleccionados.\n\n**Uso**\n- Los cambios que hagas aquí se aplican a todos los objetos de la selección.\n- Si un valor es distinto entre objetos, puede mostrarse como mixto; al editarlo, lo unificas para todos.\n\n**Consejo**\nÚtil para renombrar en lote, ajustar materiales/comportamientos comunes o aplicar el mismo estado físico a varios objetos.", "assets/hints/scene-inspector-common.gif"));
+        common.append(
+          row('', mixedCheck(ents, (x) => x.active !== false, (v) => setEach((x) => { x.active = v; }, 'Activo de la selección'), 'Activo')),
+          row('', mixedCheck(ents, (x) => x.visible !== false, (v) => setEach((x) => { x.visible = v; const o = this.objects.get(x.id); if (o) o.visible = v; }, 'Visibilidad de la selección'), 'Visible')),
+          row('Nombre', mixedText(ents, (x) => x.name, (v) => setEach((x) => { x.name = v; }, 'Renombrar selección'))),
+          row('Vida', mixedNum(ents, (x) => x.props.health || 0, (v) => setEach((x) => { x.props.health = Math.max(0, v); }, 'Vida de la selección'), { step: 5, min: 0 })),
+          row('', mixedCheck(ents, (x) => x.collidable, (v) => setEach((x) => { x.collidable = v; }, 'Colisión de la selección'), 'Colisionable (sólido)')),
+          row('', mixedCheck(ents, (x) => x.visible !== false, (v) => setEach((x) => { x.visible = v; }, 'Visibilidad de la selección'), 'Visible durante el juego')));
+        if (all(['primitive', 'light', 'trigger'])) common.append(row('Color', mixedColor(ents, (x) => x.color, (v) => setEach((x) => { x.color = v; }, 'Color de la selección', true))));
+        if (all(['prop', 'primitive', 'model', 'composite', 'build'])) {
+          common.append(row('Física', mixedSelect({ static: 'Estático', dynamic: 'Dinámico (con física)' }, ents,
+            (x) => x.physics?.mode === 'dynamic' ? 'dynamic' : 'static',
+            (v) => setEach((x) => { x.physics = { ...(x.physics || {}), mode: v }; }, 'Física de la selección', true))));
+        }
+        R.append(common);
 
-      R.append(section('Transformación', help("**Transformación**\nControla la posición, rotación y escala del objeto (o del centro de la selección múltiple).\n\n**Controles**\n- **Posición (X, Y, Z)**: dónde está el objeto en el mundo.\n- **Rotación (X, Y, Z)**: orientación del objeto en grados.\n- **Escala (X, Y, Z)**: tamaño del objeto en cada eje.\n\n**Consejo**\nEn selección múltiple, mover el centro desplaza todos los objetos manteniendo su disposición relativa.", "assets/hints/scene-inspector-transform.gif"),
-        row('Posición', mixedVec3(ents, (x) => x.position, (axis, v) => setEach((x) => { x.position[axis] = v; this.objects.get(x.id)?.position.setComponent(axis, v); }, 'Mover selección'), { step: 0.5 })),
-        row('Rotación', mixedVec3(ents, (x) => x.rotation, (axis, v) => setEach((x) => { x.rotation[axis] = v; const o = this.objects.get(x.id); if (o) o.rotation.setComponent(axis, v * DEG); }, 'Rotar selección'), { step: 15 })),
-        row('Escala', mixedVec3(ents, (x) => x.scale, (axis, v) => setEach((x) => { x.scale[axis] = v; this.objects.get(x.id)?.scale.setComponent(axis, v); }, 'Escalar selección'), { step: 0.1 }))));
-
-      // Reemplazo de modelo para todos los seleccionados de una vez
-      if (all(['model', 'prop', 'build', 'vehicle', 'primitive', 'composite']) && !only('model')) {
+        const selRow = (label, options, get, set) => row(label, mixedSelect(options, ents, get, set));
+        const numRow = (label, get, set, opts) => row(label, mixedNum(ents, get, set, opts));
+        if (only('primitive')) R.append(section('■ Primitivas', help("**Primitivas (selección)**\nAjustes específicos para los objetos de tipo primitiva dentro de tu selección.\n\n**Qué puedes editar**\n- Parámetros propios de la forma/primitiva según el tipo.\n- Propiedades visuales o de tamaño aplicables a esas primitivas.\n\n**Consejo**\nSi mezclas tipos distintos en la selección, esta sección solo afecta a las primitivas seleccionadas.", "assets/hints/scene-inspector-primitives.gif"),
+          selRow('Forma', SHAPES, (x) => x.shape, (v) => setEach((x) => { x.shape = v; }, 'Forma de la selección', true))));
+        if (only('build')) R.append(section(`🧱 Pieza modular · ${ents.length} seleccionadas`, help("**Pieza modular (varias a la vez)**\nTodo lo que cambies aquí se aplica a todas las piezas seleccionadas: pieza, material, variante, relleno, trozos, rompible y ajuste a la rejilla. Si un valor sale «-», es que no todas lo tienen igual.\n\n**Qué puedes editar**\n- Propiedades de la pieza modular (material, comportamiento de rotura, opciones de construcción según pieza).\n- Ajustes comunes a todas las piezas modulares seleccionadas.\n\n**Consejo**\nUsa esta sección para cambiar en bloque materiales o comportamiento de varias piezas de una estructura.", "assets/hints/scene-inspector-build.gif"),
+          selRow('Pieza', Object.entries(BUILD_PIECES).map(([k, v]) => [k, v.name]), (x) => x.piece, (v) => setEach((x) => { x.piece = v; syncBuildHealth(x); }, 'Pieza de la selección', true)),
+          selRow('Material', Object.entries(BUILD_MATERIALS).map(([k, v]) => [k, v.name]), (x) => x.material, (v) => setEach((x) => { x.material = v; syncBuildHealth(x); }, 'Material de la selección', true)),
+          (() => {
+            const pid = ents[0].partId;
+            const part = pid && ents.every((x) => x.partId === pid) ? this.project.parts?.find((x) => x.id === pid) : null;
+            if (!part?.variants?.length) return null;
+            return selRow('Variante', [['', 'Aleatoria (por id)'], ...part.variants.map((v) => [v.id, v.name])], (x) => x.variant || '', (v) => setEach((x) => { x.variant = v; }, 'Variante de la selección', true));
+          })(),
+          selRow('Relleno al escalar', [['off', 'No (estirar)'], ['on', 'Sí (añadir Parts)']], (x) => (this.fillEnabled(x) ? 'on' : 'off'), (v) => { setEach((x) => { x.fillMode = v; }, 'Relleno de la selección'); this.drawFillCorners?.(); }),
+          selRow('Hacia', [['auto', 'Según el lado que agarres'], ['x', '→ +X'], ['-x', '← −X'], ['z', '+Z'], ['-z', '−Z'], ['y', '↑ +Y (apilar)']], (x) => x.fillDir || this.buildFillDir, (v) => setEach((x) => { x.fillDir = v; }, 'Dirección del relleno de la selección')),
+          ents.every((x) => splittable(x)) && new Set(ents.map((x) => SPLIT_PIECES[x.piece])).size === 1
+            ? this.cellsEditor(ents, (label) => apply(label, true))
+            : (ents.some((x) => splittable(x)) ? hint('Para partir en trozos a la vez, selecciona solo muros o solo suelos/tejados.') : null),
+          row('', mixedCheck(ents, (x) => x.breakable, (v) => setEach((x) => { x.breakable = v; syncBuildHealth(x); }, 'Rompible', true), 'Rompible')),
+          (() => {
+            const hp = ents.filter((x) => x.breakable).map((x) => x.props.health || 0);
+            if (!hp.length) return hint('Irrompibles: ninguna arma las destruye.');
+            const lo = Math.min(...hp), hi = Math.max(...hp);
+            return hint(`Resistencia: ${lo === hi ? lo : `${lo}–${hi}`} de vida${hp.length < ents.length ? ` (${ents.length - hp.length} irrompibles)` : ''}.`);
+          })(),
+          el('div', { class: 'btn-row' },
+            button('Ajustar a la rejilla', () => setEach((x) => { const r = x.rotation[1]; x.position = snapPiece(x.piece, x.position[0], x.position[1], x.position[2], r); x.rotation = [0, Math.round(r / 90) * 90, 0]; }, 'Ajustar selección a la rejilla', true), 'small', 'Encaja todas las piezas seleccionadas en la rejilla'),
+            ents.some((x) => x.partId) ? button('↺ Volver a la geometría original', () => setEach((x) => { delete x.partId; }, 'Geometría original', true), 'small', 'Deja de usar la definición de 🧩 Parts y recupera la pieza original') : null)));
+        if (only('model')) R.append(section('📦 Modelos 3D', help("**Modelos 3D (selección)**\nAjustes para entidades basadas en modelos 3D dentro de la selección.\n\n**Qué puedes editar**\n- Propiedades comunes de los modelos seleccionados.\n- Reemplazo o ajustes de modelo según las opciones disponibles.\n\n**Consejo**\nSi quieres cambiar el modelo en varios objetos a la vez, usa la sección de reemplazo de modelo en el inspector.", "assets/hints/scene-inspector-models.gif"),
+          selRow('Modelo', (this.project.models || []).map((m) => [m.id, m.name]), (x) => x.modelId || '', (v) => setEach((x) => { x.modelId = v; }, 'Modelo de la selección', true)),
+          selRow('Animación', [['', '— ninguna —'], ...Object.entries(ANIM_SLOTS)], (x) => x.anim || '', (v) => setEach((x) => { x.anim = v; }, 'Animación de la selección'))));
+        if (only('prop')) R.append(section('🌲 Decorado', help("**Decorado (selección)**\nAjustes para objetos de decorado/props seleccionados.\n\n**Qué puedes editar**\n- Propiedades específicas del prop (tipo, variantes o ajustes disponibles).\n- Cambios aplicados a todos los props seleccionados.\n\n**Consejo**\nIdeal para ajustar grupos de elementos de ambientación sin editar uno por uno.", "assets/hints/scene-inspector-props.gif"),
+          selRow('Decorado', Object.entries(PROPS).map(([k, v]) => [k, v.name]), (x) => x.prop, (v) => setEach((x) => { x.prop = v; }, 'Decorado de la selección', true))));
+        if (only('npc')) R.append(section('🧍 Personajes', help("**Personajes (selección)**\nAjustes para NPCs/personajes seleccionados.\n\n**Qué puedes editar**\n- Propiedades comunes de personaje disponibles en la selección.\n- Configuración compartida para varios NPCs.\n\n**Consejo**\nÚtil para configurar en bloque comportamiento base, apariencia o parámetros comunes de un grupo de personajes.", "assets/hints/scene-inspector-npcs.gif"),
+          selRow('Personaje', this.project.characters.map((x) => [x.id, x.name]), (x) => x.characterId, (v) => setEach((x) => { x.characterId = v; }, 'Personaje de la selección', true))));
+        if (only('pickup')) R.append(section('✦ Recogibles', help("**Recogibles (selección)**\nAjustes para objetos recogibles seleccionados.\n\n**Qué puedes editar**\n- Propiedades comunes del recogible (tipo, valor/comportamiento según configuración).\n- Cambios aplicados a todos los recogibles seleccionados.\n\n**Consejo**\nUsa selección múltiple para configurar rápidamente grupos de monedas, objetos o ítems con el mismo comportamiento.", "assets/hints/scene-inspector-pickups.gif"),
+          selRow('Objeto', this.project.items.map((i) => [i.id, i.name]), (x) => x.itemId, (v) => setEach((x) => { x.itemId = v; }, 'Objeto de la selección', true)),
+          numRow('Cantidad', (x) => x.props.qty || 1, (v) => setEach((x) => { x.props.qty = Math.max(1, Math.round(v)); }, 'Cantidad'), { step: 1, min: 1 })));
+        if (only('light')) R.append(section('💡 Luces', help("**Luces (selección)**\nAjustes para luces seleccionadas.\n\n**Qué puedes editar**\n- Propiedades comunes de iluminación (intensidad, color, parámetros disponibles).\n- Cambios en bloque para varias luces.\n\n**Consejo**\nSelecciona varias luces para igualar intensidad o color y mantener coherencia en la iluminación de la escena.", "assets/hints/scene-inspector-lights.gif"),
+          numRow('Intensidad', (x) => x.light.intensity, (v) => setEach((x) => { x.light.intensity = v; }, 'Intensidad'), { step: 1, min: 0 }),
+          numRow('Alcance', (x) => x.light.distance, (v) => setEach((x) => { x.light.distance = v; }, 'Alcance'), { step: 1, min: 0 })));
+        if (only('vehicle')) R.append(section('🚗 Vehículos', help("**Vehículos (selección)**\nAjustes para vehículos seleccionados.\n\n**Qué puedes editar**\n- Propiedades comunes de los vehículos en la selección.\n- Configuración compartida según el tipo de vehículo.\n\n**Consejo**\nÚtil para ajustar varios vehículos a la vez antes de probar la escena en modo juego.", "assets/hints/scene-inspector-vehicles.gif"),
+          selRow('Tipo', Object.entries(VEHICLE_KINDS).map(([k, v]) => [k, v.name]), (x) => x.vehicle?.kind || 'car', (v) => setEach((x) => { x.vehicle = { ...(x.vehicle || {}), kind: v }; delete x.vehicle.color; delete x.vehicle.maxSpeed; }, 'Tipo de vehículo', true))));
+        if (only('composite')) R.append(section('🧩 Objetos compuestos', help("**Objetos compuestos (selección)**\nAjustes para objetos compuestos seleccionados.\n\n**Qué puedes editar**\n- Propiedades comunes del objeto compuesto como conjunto.\n- Para editar piezas internas individuales, entra en la edición específica de cada objeto compuesto.\n\n**Consejo**\nUsa esta sección para cambios globales del compuesto; para detalles finos, edita sus piezas por separado.", "assets/hints/scene-inspector-composite.gif"), hint('Edita las piezas de cada objeto por separado; aquí puedes cambiar su transformación, físicas y modelo.')));
+      } else if (this.multiTab === 'transform') {
+        R.append(section('Transformación', help("**Transformación**\nControla la posición, rotación y escala del objeto (o del centro de la selección múltiple).\n\n**Controles**\n- **Posición (X, Y, Z)**: dónde está el objeto en el mundo.\n- **Rotación (X, Y, Z)**: orientación del objeto en grados.\n- **Escala (X, Y, Z)**: tamaño del objeto en cada eje.\n\n**Consejo**\nEn selección múltiple, mover el centro desplaza todos los objetos manteniendo su disposición relativa.", "assets/hints/scene-inspector-transform.gif"),
+          row('Centro X', num(round(c.x, 2), (v) => move(0, v), { step: 0.5 })),
+          row('Centro Y', num(round(c.y, 2), (v) => move(1, v), { step: 0.5 })),
+          row('Centro Z', num(round(c.z, 2), (v) => move(2, v), { step: 0.5 })),
+          row('Posición', mixedVec3(ents, (x) => x.position, (axis, v) => setEach((x) => { x.position[axis] = v; this.objects.get(x.id)?.position.setComponent(axis, v); }, 'Mover selección'), { step: 0.5 })),
+          row('Rotación', mixedVec3(ents, (x) => x.rotation, (axis, v) => setEach((x) => { x.rotation[axis] = v; const o = this.objects.get(x.id); if (o) o.rotation.setComponent(axis, v * DEG); }, 'Rotar selección'), { step: 15 })),
+          row('Escala', mixedVec3(ents, (x) => x.scale, (axis, v) => setEach((x) => { x.scale[axis] = v; this.objects.get(x.id)?.scale.setComponent(axis, v); }, 'Escalar selección'), { step: 0.1 })),
+          hint('Los campos con «-» tienen valores distintos. Arrastra el gizmo (W/E/R) para transformar el grupo.')));
+      } else if (this.multiTab === 'model' && hasMultiModel) {
         R.append(multiModelSection(this.app, {
           ents,
           changed: (label, rebuild) => apply(label, rebuild),
           defFit: { build: 'size', prop: 'height', vehicle: 'length', primitive: 'size', composite: 'length' }[ents[0].type] || 'height',
         }));
       }
+      R.append(this.testPhysicsSection());
       return;
     }
     const ent = this.entity();
     if (!ent) {
-      R.append(section('Inspector', help("**Inspector vacío**\nNo hay ningún objeto seleccionado.\n\n**Cómo seleccionar un objeto**\n- Haz clic sobre un objeto en la vista 3D.\n- O selecciónalo desde la **Jerarquía** en el panel izquierdo.\n\nCuando selecciones un objeto, aqué aparecerán sus propiedades: transformación, física, modelo, scripts y opciones específicas según su tipo.", "assets/hints/scene-inspector-empty.gif"), hint('Selecciona un objeto en la vista o en la lista para editarlo.'),
+      R.append(this.testPhysicsSection());
+      R.append(section('Inspector', help("**Inspector vacío**\nNo hay ningún objeto seleccionado.\n\n**Cómo seleccionar un objeto**\n- Haz clic sobre un objeto en la vista 3D.\n- O selecciónalo desde la **Jerarquía** en el panel izquierdo.\n\nCuando selecciones un objeto, aquí aparecerán sus propiedades: transformación, física, modelo, scripts y opciones específicas según su tipo.", "assets/hints/scene-inspector-empty.gif"), hint('Selecciona un objeto en la vista o en la lista para editarlo.'),
         hint('Atajos: W mover · E rotar · R escalar · G ajuste · F enfocar · Supr borrar · Ctrl+D duplicar · Ctrl+Z deshacer')));
       return;
     }
@@ -2509,24 +2530,41 @@ Espacio: golpear · Mayús+Espacio: lanzar · G: coger/soltar (si no hay test, G
       if (dyn && !ent.collidable) phys.append(hint('⚠ Márcalo como colisionable para que el jugador choque con él.'));
     }
 
-    R.append(general, tr, phys);
-    // modelo 3D en lugar de la forma original
-    if (['prop', 'build', 'vehicle', 'primitive', 'composite'].includes(ent.type)) {
-      const key = overrideKeyOf(ent);
-      const typeName = ent.type === 'prop' ? `«${PROPS[ent.prop]?.name || ent.prop}»` : ent.type === 'build' ? `«${BUILD_PIECES[ent.piece]?.name || ent.piece}»` : ent.type === 'vehicle' ? `«${VEHICLE_KINDS[ent.vehicle?.kind]?.name || 'vehículo'}»` : '';
-      P.modelOverrides ??= {};
-      R.append(modelSection(this.app, {
-        own: ent.model?.modelId ? ent.model : null,
-        inherited: key && P.modelOverrides[key]?.modelId ? P.modelOverrides[key] : null,
-        inheritedLabel: typeName,
-        defFit: { build: 'size', prop: 'height', vehicle: 'length', primitive: 'size', composite: 'length' }[ent.type],
-        set: (ov, label) => { if (ov) ent.model = ov; else delete ent.model; commit(label || 'Modelo del objeto'); this.renderInspector(); },
-        setAll: key ? (ov) => { if (ov) P.modelOverrides[key] = ov; else delete P.modelOverrides[key]; this.app.commit('Modelo de todos'); this.lastRev = -1; this.refresh(); this.renderInspector(); } : null,
-      }));
-    }
     const paint = this.paintSection(ent);
-    if (paint) R.append(paint);
-    R.append(this.gripsSection(ent), this.scriptsSection(ent));
+    const logicCount = (ent.scripts?.length || 0) + (ent.grips?.length || 0);
+    const paintCount = paint ? paintStrokeCount(ent) : 0;
+    const tabs = [
+      { id: 'object', icon: '📝', label: 'Objeto' },
+      { id: 'physics', icon: '⚙️', label: 'Física' },
+      ...(paint ? [{ id: 'paint', icon: '🎨', label: 'Pintura', badge: paintCount }] : []),
+      { id: 'logic', icon: '⚡', label: 'Lógica', badge: logicCount },
+    ];
+    if (!tabs.some((x) => x.id === this.inspTab)) this.inspTab = 'object';
+    R.append(inspectorTabs(tabs, this.inspTab, (id) => { this.inspTab = id; this.renderInspector(); }));
+
+    if (this.inspTab === 'object') {
+      R.append(general, tr);
+    } else if (this.inspTab === 'physics') {
+      R.append(phys);
+      if (['prop', 'build', 'vehicle', 'primitive', 'composite'].includes(ent.type)) {
+        const key = overrideKeyOf(ent);
+        const typeName = ent.type === 'prop' ? `«${PROPS[ent.prop]?.name || ent.prop}»` : ent.type === 'build' ? `«${BUILD_PIECES[ent.piece]?.name || ent.piece}»` : ent.type === 'vehicle' ? `«${VEHICLE_KINDS[ent.vehicle?.kind]?.name || 'vehículo'}»` : '';
+        P.modelOverrides ??= {};
+        R.append(modelSection(this.app, {
+          own: ent.model?.modelId ? ent.model : null,
+          inherited: key && P.modelOverrides[key]?.modelId ? P.modelOverrides[key] : null,
+          inheritedLabel: typeName,
+          defFit: { build: 'size', prop: 'height', vehicle: 'length', primitive: 'size', composite: 'length' }[ent.type],
+          set: (ov, label) => { if (ov) ent.model = ov; else delete ent.model; commit(label || 'Modelo del objeto'); this.renderInspector(); },
+          setAll: key ? (ov) => { if (ov) P.modelOverrides[key] = ov; else delete P.modelOverrides[key]; this.app.commit('Modelo de todos'); this.lastRev = -1; this.refresh(); this.renderInspector(); } : null,
+        }));
+      }
+    } else if (this.inspTab === 'paint' && paint) {
+      R.append(paint);
+    } else if (this.inspTab === 'logic') {
+      R.append(this.scriptsSection(ent), this.gripsSection(ent));
+    }
+    R.append(this.testPhysicsSection());
   }
 
   // Inspector de pintura: capas, pincel, textura y propiedades de material.

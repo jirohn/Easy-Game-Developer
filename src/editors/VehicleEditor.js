@@ -10,8 +10,10 @@ import { buildRig, createAnimator } from '../engine/Rigs.js';
 import { modelSection } from '../ui/ModelPicker.js';
 import { disposeObject, round } from '../engine/utils.js';
 import { el, section, row, button, num, text, check, select, slider, vec3, listItem, clear, hint, help } from '../ui/ui.js';
+import { inspectorTabs } from '../ui/InspectorTabs.js';
 
 const KIND_ICON = { car: '🚗', buggy: '🏎️', boat: '🚤', helicopter: '🚁', plane: '✈️' };
+const _pv = new THREE.Vector3();
 
 export class VehicleEditor {
   constructor(app) {
@@ -22,6 +24,7 @@ export class VehicleEditor {
     this.camera.position.set(4.5, 3, 4.5);
     this.kind = 'car';
     this.seatIdx = 0;
+    this.rightTab = 'seats';
     this.sel = null;        // { type: 'seat'|'door'|'wheel', i }
     this.test = null;       // prueba de entrada { t }
     this.preview = false;   // prueba de luces nocturna (solo en este editor)
@@ -207,7 +210,7 @@ export class VehicleEditor {
     const C = this.lightCfg, mode = C.mode || 'auto';   // la prueba simula una noche
     const on = mode !== 'off';
     this.vehicle.updateMatrixWorld(true);
-    const at = (p) => this.vehicle.localToWorld(new V(...p));
+    const at = (p) => this.vehicle.localToWorld(_pv.set(p[0], p[1], p[2]));
     this.previewSpots.forEach((s, i) => {
       const p = on ? (C.head[i] || C.head[0]) : null;
       s.intensity = p ? 70 : 0;
@@ -301,17 +304,14 @@ export class VehicleEditor {
 
   renderLeft() {
     const L = clear(this.app.left);
-    L.append(section('🚗 Vehículos', help("**Vehículos**\nSección de configuración: Vehículos.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/vehicle-vehiculos.gif"), ...Object.entries(VEHICLE_KINDS).map(([k, d]) => listItem({ icon: KIND_ICON[k] || '🚗', label: d.name, active: k === this.kind, onClick: () => { this.kind = k; this.seatIdx = 0; this.sel = null; this.tc.detach(); this.refresh(); this.renderPanels(); } }))));
+    L.append(section({ title: '🚗 Vehículos', collapsible: true, open: true, key: 'veh:list' }, help("**Vehículos**\nSección de configuración: Vehículos.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/vehicle-vehiculos.gif"), ...Object.entries(VEHICLE_KINDS).map(([k, d]) => listItem({ icon: KIND_ICON[k] || '🚗', label: d.name, active: k === this.kind, onClick: () => { this.kind = k; this.seatIdx = 0; this.sel = null; this.tc.detach(); this.refresh(); this.renderPanels(); } }))));
     const chars = this.project.characters;
     const ch = chars.find((c) => c.id === this.charId);
-    const data = ch?.modelId && ModelCache.get(ch.modelId);
-    L.append(section('🧍 Personaje de prueba', help("**Personaje de prueba**\nSección de configuración: Personaje de prueba.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/vehicle-personaje-de-prueba.gif"),
+    L.append(section({ title: '🧍 Personaje de prueba', collapsible: true, open: true, key: 'veh:char' }, help("**Personaje de prueba**\nSección de configuración: Personaje de prueba.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/vehicle-personaje-de-prueba.gif"),
       row('Personaje', select(chars.map((c) => [c.id, (c.modelId ? '📦 ' : '🧍 ') + c.name]), this.charId || '', (v) => { this.charId = v; this.refresh(); this.renderPanels(); })),
-      hint(this.hasSit ? '✔ Tiene animación «Sentado (vehículo)».' : '✖ Sin animación «Sentado»: se sienta con IK (cadera al asiento, pies al suelo, manos al volante).'),
-      hint(this.hasEnter ? '✔ Tiene animación «Entrar al vehículo».' : '✖ Sin animación «Entrar»: va a la puerta, se agacha y se mete con IK.'),
-      ch?.modelId ? button('Ir a 📦 Modelos para añadir animaciones', () => this.app.switchTab('models'), 'small') : null,
-      hint('Las animaciones se añaden en 📦 Modelos: cárgalas (FBX de Mixamo como «Sitting» o «Entering Car») y elígelas en «Sentado (vehículo)» y «Entrar al vehículo».'),
-      null));
+      hint(this.hasSit ? '✔ Animación «Sentado» lista.' : '✖ Sin «Sentado»: usa IK automático.'),
+      hint(this.hasEnter ? '✔ Animación «Entrar» lista.' : '✖ Sin «Entrar»: entra por la puerta con IK.'),
+      ch?.modelId ? button('Ir a 📦 Modelos para añadir animaciones', () => this.app.switchTab('models'), 'small') : null));
   }
 
   // IK del asiento: el conductor agarra el volante; los pasajeros ponen manos y pies en sus puntos (postura)
@@ -340,70 +340,82 @@ export class VehicleEditor {
     const R = clear(this.app.right);
     const c = this.cfg;
     const up = (label, rebuild = true) => { this.save(label, c); if (rebuild) this.buildMarkers(); };
-    // asientos
-    const sec = section('💺 Asientos', help("**Asientos**\nSección de configuración: Asientos.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/vehicle-asientos.gif"));
-    c.seats.forEach((s, i) => {
-      const det = el('details', i === this.seatIdx ? { class: 'species', open: '' } : { class: 'species' });
-      det.append(el('summary', {}, `${s.driver ? '🕹️' : '💺'} ${s.name || 'Asiento ' + (i + 1)}`));
-      det.append(
-        row('Nombre', text(s.name || '', (v) => { s.name = v; up('Asiento', false); this.renderRight(); })),
-        row('', check(!!s.driver, (v) => { c.seats.forEach((x) => { x.driver = false; }); s.driver = v; up('Conductor'); this.renderRight(); }, 'Conductor (lleva el volante)')),
-        row('Asiento', vec3(s.pos, (v) => { s.pos = v; up('Asiento'); }, { step: 0.02 })),
-        row('Lado de la puerta', select([['left', '⬅ Izquierda'], ['right', 'Derecha ➡']], seatSide(s), (v) => { s.side = v; up('Lado del asiento', false); })),
-        row('Giro (°)', slider(s.yaw || 0, (v, d) => { s.yaw = v; if (d) up('Giro del asiento'); else { this.project.vehicleRide ??= {}; this.project.vehicleRide[this.kind] = { seats: c.seats, wheel: c.wheel, ik: c.ik }; } }, { min: -180, max: 180, step: 5 })),
-        row('Puerta', vec3(s.door || [1.4, 0, 0], (v) => { s.door = v; up('Puerta'); }, { step: 0.05 })),
-        ...this.seatIKRows(c, s, i, up),
-        el('div', { class: 'btn-row' },
-          button('🔵 Mover asiento', () => this.select({ type: 'seat', i }), 'small'),
-          button('🟢 Mover puerta', () => this.select({ type: 'door', i }), 'small'),
-          button('👁 Ver aquí', () => { this.seatIdx = i; this.buildMarkers(); this.renderRight(); }, 'small'),
-          c.seats.length > 1 ? button('Quitar', () => { c.seats.splice(i, 1); this.seatIdx = 0; up('Quitar asiento'); this.renderRight(); }, 'small danger') : null));
-      sec.append(det);
-    });
-    sec.append(el('div', { class: 'btn-row' },
-      button('➕ Añadir asiento', () => { const last = c.seats[c.seats.length - 1]; c.seats.push({ ik: { hands: true, handsW: 1, legs: true, legsW: 1, hips: true, hipsW: 1 }, name: 'Pasajero ' + c.seats.length, pos: [(last?.pos[0] || 0) * -1, last?.pos[1] ?? 0.7, (last?.pos[2] ?? 0) - 0.8], yaw: 0, door: [-(last?.door?.[0] ?? 1.4), 0, (last?.pos[2] ?? 0) - 0.8] }); this.seatIdx = c.seats.length - 1; up('Añadir asiento'); this.renderRight(); }, 'small'),
-      button('Restablecer', () => { if (this.project.vehicleRide) delete this.project.vehicleRide[this.kind]; this.app.commit('Restablecer vehículo'); this.buildMarkers(); this.renderRight(); }, 'small')),
-      hint('El conductor entra por su puerta al pulsar E y se sienta. Los demás asientos quedan listos para pasajeros.'));
-    R.append(sec);
-    // volante
-    R.append(section('🟠 Volante / mando', help("**Volante / mando**\nSección de configuración: Volante / mando.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/vehicle-volante-mando.gif"),
-      row('Posición', vec3(c.wheel.pos, (v) => { c.wheel.pos = v; up('Volante'); }, { step: 0.02 })),
-      row('Radio (m)', slider(c.wheel.radius, (v, d) => { c.wheel.radius = v; if (d) up('Volante'); }, { min: 0.04, max: 0.4, step: 0.01 })),
-      row('Inclinación (°)', slider(c.wheel.tilt ?? 60, (v, d) => { c.wheel.tilt = v; if (d) up('Volante'); }, { min: 0, max: 90, step: 1 })),
-      button('🟠 Mover volante', () => this.select({ type: 'wheel' }), 'small')));
+    const tabs = [
+      { id: 'seats', icon: '💺', label: 'Asientos', badge: c.seats.length },
+      { id: 'controls', icon: '🟠', label: 'Volante y Luces' },
+      { id: 'entry', icon: '🚪', label: 'Entrada y Modelo' },
+    ];
+    if (!tabs.some((t) => t.id === this.rightTab)) this.rightTab = 'seats';
+    R.append(inspectorTabs(tabs, this.rightTab, (id) => { this.rightTab = id; this.renderRight(); }));
 
-    // luces: posición de faros y pilotos sobre el vehículo (también con modelo 3D propio)
-    const LC = this.lightCfg || vehicleLights(this.project, this.kind, this.vehicle);
-    const ls = section('💡 Luces', help("**Luces**\nSección de configuración: Luces.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/vehicle-luces.gif"));
-    const setLight = (key, i, v) => {
-      c.lights ??= {};
-      const arr = (c.lights[key] || LC[key]).map((p) => [...p]);
-      arr[i] = v; c.lights[key] = arr;
-      up('Posición de la luz');
-    };
-    const setLightNum = (k, v) => { c.lights ??= {}; c.lights[k] = v; up('Luces'); };
-    ls.append(row('Modo', select({ auto: '🌙 Automáticas (de noche)', on: 'Siempre encendidas', off: 'Apagadas' }, c.lights?.mode || LC.mode || 'auto', (v) => { c.lights ??= {}; c.lights.mode = v; up('Modo de luces', false); if (this.lightCfg) this.lightCfg.mode = v; this.updateLightPreview(); })),
-      hint('Arrastra 💛 los faros delanteros y ❤️ los pilotos traseros, o escribe sus coordenadas. Las esferas son solo guías de este editor: en el juego no se ven, los coches usan sus propios faros y lo que haces aquí solo emite luz.'),
-      button(this.preview ? '☀️ Dejar de probar' : '🌙 Probar luces (de noche)', () => this.setLightPreview(), 'small'));
-    LC.head.forEach((p, i) => ls.append(row(`Faro del. ${i + 1}`, vec3(p, (v) => setLight('head', i, v), { step: 0.02 }), button('💛 Mover', () => this.select({ type: 'head', i }), 'small'))));
-    LC.tail.forEach((p, i) => ls.append(row(`Piloto ${i + 1}`, vec3(p, (v) => setLight('tail', i, v), { step: 0.02 }), button('❤️ Mover', () => this.select({ type: 'tail', i }), 'small'))));
-    ls.append(row('Alcance del haz', num(LC.beam, (v) => setLightNum('beam', Math.max(1, v)), { step: 0.5, min: 1, max: 40 })),
-      row('Tamaño del faro', num(LC.lens, (v) => setLightNum('lens', Math.max(0.01, v)), { step: 0.01, min: 0.01, max: 1 })),
-      el('div', { class: 'btn-row' },
-        LC.head.length ? button('💛 Mover faro', () => this.select({ type: 'head', i: 0 }), 'small') : null,
-        LC.tail.length ? button('❤️ Mover piloto', () => this.select({ type: 'tail', i: 0 }), 'small') : null,
-        button('↺ Restablecer posiciones', () => {
-          const own = this.project.vehicleRide?.[this.kind];
-          if (own) delete own.lights;
-          this.app.commit('Restablecer luces');
-          this.buildMarkers();
-          this.renderRight();
-        }, 'small')));
-    R.append(ls);
-    // tiempo de entrada (común a todos los asientos)
+    if (this.rightTab === 'seats') {
+      const sec = section('💺 Asientos', help("**Asientos**\nSección de configuración: Asientos.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/vehicle-asientos.gif"));
+      c.seats.forEach((s, i) => {
+        const det = el('details', i === this.seatIdx ? { class: 'species', open: '' } : { class: 'species' });
+        det.append(el('summary', {}, `${s.driver ? '🕹️' : '💺'} ${s.name || 'Asiento ' + (i + 1)}`));
+        det.append(
+          row('Nombre', text(s.name || '', (v) => { s.name = v; up('Asiento', false); this.renderRight(); })),
+          row('', check(!!s.driver, (v) => { c.seats.forEach((x) => { x.driver = false; }); s.driver = v; up('Conductor'); this.renderRight(); }, 'Conductor (lleva el volante)')),
+          row('Asiento', vec3(s.pos, (v) => { s.pos = v; up('Asiento'); }, { step: 0.02 })),
+          row('Lado de la puerta', select([['left', '⬅ Izquierda'], ['right', 'Derecha ➡']], seatSide(s), (v) => { s.side = v; up('Lado del asiento', false); })),
+          row('Giro (°)', slider(s.yaw || 0, (v, d) => { s.yaw = v; if (d) up('Giro del asiento'); else { this.project.vehicleRide ??= {}; this.project.vehicleRide[this.kind] = { seats: c.seats, wheel: c.wheel, ik: c.ik }; } }, { min: -180, max: 180, step: 5 })),
+          row('Puerta', vec3(s.door || [1.4, 0, 0], (v) => { s.door = v; up('Puerta'); }, { step: 0.05 })),
+          ...this.seatIKRows(c, s, i, up),
+          el('div', { class: 'btn-row' },
+            button('🔵 Mover asiento', () => this.select({ type: 'seat', i }), 'small'),
+            button('🟢 Mover puerta', () => this.select({ type: 'door', i }), 'small'),
+            button('👁 Ver aquí', () => { this.seatIdx = i; this.buildMarkers(); this.renderRight(); }, 'small'),
+            c.seats.length > 1 ? button('Quitar', () => { c.seats.splice(i, 1); this.seatIdx = 0; up('Quitar asiento'); this.renderRight(); }, 'small danger') : null));
+        sec.append(det);
+      });
+      sec.append(el('div', { class: 'btn-row' },
+        button('➕ Añadir asiento', () => { const last = c.seats[c.seats.length - 1]; c.seats.push({ ik: { hands: true, handsW: 1, legs: true, legsW: 1, hips: true, hipsW: 1 }, name: 'Pasajero ' + c.seats.length, pos: [(last?.pos[0] || 0) * -1, last?.pos[1] ?? 0.7, (last?.pos[2] ?? 0) - 0.8], yaw: 0, door: [-(last?.door?.[0] ?? 1.4), 0, (last?.pos[2] ?? 0) - 0.8] }); this.seatIdx = c.seats.length - 1; up('Añadir asiento'); this.renderRight(); }, 'small'),
+        button('Restablecer', () => { if (this.project.vehicleRide) delete this.project.vehicleRide[this.kind]; this.app.commit('Restablecer vehículo'); this.buildMarkers(); this.renderRight(); }, 'small')),
+        hint('El conductor entra al pulsar E por su puerta.'));
+      R.append(sec);
+      return;
+    }
+
+    if (this.rightTab === 'controls') {
+      R.append(section({ title: '🟠 Volante / mando', collapsible: true, open: true, key: 'veh:wheel' }, help("**Volante / mando**\nSección de configuración: Volante / mando.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/vehicle-volante-mando.gif"),
+        row('Posición', vec3(c.wheel.pos, (v) => { c.wheel.pos = v; up('Volante'); }, { step: 0.02 })),
+        row('Radio (m)', slider(c.wheel.radius, (v, d) => { c.wheel.radius = v; if (d) up('Volante'); }, { min: 0.04, max: 0.4, step: 0.01 })),
+        row('Inclinación (°)', slider(c.wheel.tilt ?? 60, (v, d) => { c.wheel.tilt = v; if (d) up('Volante'); }, { min: 0, max: 90, step: 1 })),
+        button('🟠 Mover volante', () => this.select({ type: 'wheel' }), 'small')));
+
+      const LC = this.lightCfg || vehicleLights(this.project, this.kind, this.vehicle);
+      const ls = section({ title: '💡 Luces', collapsible: true, open: true, key: 'veh:lights' }, help("**Luces**\nSección de configuración: Luces.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/vehicle-luces.gif"));
+      const setLight = (key, i, v) => {
+        c.lights ??= {};
+        const arr = (c.lights[key] || LC[key]).map((p) => [...p]);
+        arr[i] = v; c.lights[key] = arr;
+        up('Posición de la luz');
+      };
+      const setLightNum = (k, v) => { c.lights ??= {}; c.lights[k] = v; up('Luces'); };
+      ls.append(row('Modo', select({ auto: '🌙 Automáticas (de noche)', on: 'Siempre encendidas', off: 'Apagadas' }, c.lights?.mode || LC.mode || 'auto', (v) => { c.lights ??= {}; c.lights.mode = v; up('Modo de luces', false); if (this.lightCfg) this.lightCfg.mode = v; this.updateLightPreview(); })),
+        hint('Arrastra los puntos 💛 y ❤️ para ubicar los emisores de luz (no son visibles en juego).'),
+        button(this.preview ? '☀️ Dejar de probar' : '🌙 Probar luces (de noche)', () => this.setLightPreview(), 'small'));
+      LC.head.forEach((p, i) => ls.append(row(`Faro del. ${i + 1}`, vec3(p, (v) => setLight('head', i, v), { step: 0.02 }), button('💛 Mover', () => this.select({ type: 'head', i }), 'small'))));
+      LC.tail.forEach((p, i) => ls.append(row(`Piloto ${i + 1}`, vec3(p, (v) => setLight('tail', i, v), { step: 0.02 }), button('❤️ Mover', () => this.select({ type: 'tail', i }), 'small'))));
+      ls.append(row('Alcance del haz', num(LC.beam, (v) => setLightNum('beam', Math.max(1, v)), { step: 0.5, min: 1, max: 40 })),
+        row('Tamaño del faro', num(LC.lens, (v) => setLightNum('lens', Math.max(0.01, v)), { step: 0.01, min: 0.01, max: 1 })),
+        el('div', { class: 'btn-row' },
+          LC.head.length ? button('💛 Mover faro', () => this.select({ type: 'head', i: 0 }), 'small') : null,
+          LC.tail.length ? button('❤️ Mover piloto', () => this.select({ type: 'tail', i: 0 }), 'small') : null,
+          button('↺ Restablecer posiciones', () => {
+            const own = this.project.vehicleRide?.[this.kind];
+            if (own) delete own.lights;
+            this.app.commit('Restablecer luces');
+            this.buildMarkers();
+            this.renderRight();
+          }, 'small')));
+      R.append(ls);
+      return;
+    }
+
     const setK = (k, label) => (v, d = true) => { c.ik[k] = v; if (d) up(label, false); else { this.project.vehicleRide ??= {}; this.project.vehicleRide[this.kind] = { seats: c.seats, wheel: c.wheel, ik: c.ik }; } };
     const pct = (k, label) => slider(c.ik[k], (v, d) => setK(k, label)(v, d), { min: 0, max: 1, step: 0.05 });
-    R.append(section('🚪 Entrar y bajar', help("**Entrar y bajar**\nSección de configuración: Entrar y bajar.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/vehicle-entrar-y-bajar.gif"),
+    R.append(section({ title: '🚪 Entrar y bajar', collapsible: true, open: true, key: 'veh:entry' }, help("**Entrar y bajar**\nSección de configuración: Entrar y bajar.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/vehicle-entrar-y-bajar.gif"),
       row('Tiempo entrar (s)', slider(c.ik.enterTime, (v, d) => setK('enterTime', 'Tiempo de entrada')(v, d), { min: 0.3, max: 5, step: 0.1 })),
       row('', check(!!c.ik.enterFit, (v) => setK('enterFit', 'Ajustar entrada')(v), 'Ajustar la animación de entrar a este tiempo')),
       row('Pasa al asiento desde', pct('enterFrom', 'IK entrar')),
@@ -413,9 +425,7 @@ export class VehicleEditor {
       row('Sale del asiento desde', pct('exitFrom', 'IK bajar')),
       row('…hasta', pct('exitTo', 'IK bajar')),
       row('Suelta el volante en', pct('exitHands', 'Manos al bajar')),
-      hint('Sin animación: se usan estos tiempos y el IK lo hace todo. Con animación («Entrar al vehículo» / «Bajar del vehículo» en 📦 Modelos): dura lo que dura la animación o, con «Ajustar», el tiempo de aquí. «Desde / hasta» (0 = principio, 1 = final) es cuándo el cuerpo pasa de la puerta al asiento (y entra el IK del asiento) o al revés al bajar.'),
-      hint('Cada asiento tiene su lado de la puerta: si la animación es de un lado (se elige en 📦 Modelos, como los giros), para el otro lado se usa en espejo.')));
-    // modelo 3D del vehículo
+      hint('Consulta (?) para detalles sobre sincronización con animaciones de 📦 Modelos.')));
     const key = 'vehicle:' + this.kind;
     R.append(modelSection(this.app, {
       own: this.project.modelOverrides?.[key] || null,

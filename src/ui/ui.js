@@ -165,7 +165,7 @@ function gifPlayer(src) {
     }
     return frames.length - 1;
   };
-  const syncPlayBtn = () => { playBtn.textContent = paused ? '?' : '?'; playBtn.title = paused ? 'Reproducir' : 'Pausar'; };
+  const syncPlayBtn = () => { playBtn.textContent = paused ? '▶' : '⏸'; playBtn.title = paused ? 'Reproducir' : 'Pausar'; };
   const setTime = (ms) => {
     if (!frames?.length) return;
     time = ((ms % total) + total) % total;
@@ -185,9 +185,9 @@ function gifPlayer(src) {
     raf = requestAnimationFrame(step);
   };
 
-  const playBtn = mkBtn('help-gif-center', '?', 'Pausar', () => { paused = !paused; syncPlayBtn(); });
-  const backBtn = mkBtn('help-gif-side help-gif-left', '? 2s', 'Retroceder 2 segundos', () => { setTime(time - 2000); });
-  const fwdBtn = mkBtn('help-gif-side help-gif-right', '2s ?', 'Adelantar 2 segundos', () => { setTime(time + 2000); });
+  const playBtn = mkBtn('help-gif-center', '⏸', 'Pausar', () => { paused = !paused; syncPlayBtn(); });
+  const backBtn = mkBtn('help-gif-side help-gif-left', '⏪ 2s', 'Retroceder 2 segundos', () => { setTime(time - 2000); });
+  const fwdBtn = mkBtn('help-gif-side help-gif-right', '2s ⏩', 'Adelantar 2 segundos', () => { setTime(time + 2000); });
   overlay.append(backBtn, playBtn, fwdBtn);
   wrap.append(overlay);
 
@@ -300,18 +300,56 @@ export const TERMS = {
 };
 const termFor = (label) => { const t = strip(label).replace(/ [()].*$/, ''); return TERMS[t] || TERMS[t.split(' ')[0]] || ''; };
 
+const COLLAPSE_STATE = new Map();
+
 export const section = (title, ...children) => {
-  let cfg = null;
+  let opts = null;
+  if (children[0] && typeof children[0] === 'object' && !children[0].nodeType && !Array.isArray(children[0]) && !children[0].__help) {
+    opts = children.shift();
+  }
+  let cfg = opts?.help || null;
   if (children[0]?.__help) cfg = children.shift();
   // ayudas que solo tenían el texto genérico: se cambian por una explicación concreta de la sección
   if (cfg && /Ajustar los parámetros y opciones disponibles/.test(cfg.text || '')) {
     const better = HELP_TEXTS[strip(title)];
     if (better) cfg = { ...cfg, text: better };
   }
+  const collapsible = !!opts?.collapsible;
+  const stateKey = collapsible ? (opts.key || ('sec:' + strip(title))) : '';
+  const initialOpen = collapsible
+    ? (COLLAPSE_STATE.has(stateKey) ? COLLAPSE_STATE.get(stateKey) : opts.open !== false)
+    : true;
+  const badgeVal = opts?.badge;
+  const hasBadge = badgeVal !== undefined && badgeVal !== null && badgeVal !== '' && badgeVal !== 0;
+
   const titleEl = el('div', { class: 'section-title' },
+    collapsible ? el('span', { class: 'section-chevron', 'aria-hidden': 'true' }, '▾') : null,
     el('span', { class: 'section-title-text' }, title),
+    hasBadge ? el('span', { class: 'section-badge' }, String(badgeVal)) : null,
     cfg ? helpBtn(cfg) : null);
-  return el('div', { class: 'section' + (isAdvSection(title) ? ' adv' : '') }, titleEl, ...children);
+
+  const advCls = (opts?.adv || isAdvSection(title)) ? ' adv' : '';
+  if (!collapsible) {
+    return el('div', { class: 'section' + advCls }, titleEl, ...children);
+  }
+  const bodyEl = el('div', { class: 'section-body' }, ...children);
+  const sec = el('div', { class: 'section collapsible' + (initialOpen ? '' : ' collapsed') + advCls }, titleEl, bodyEl);
+  titleEl.setAttribute('role', 'button');
+  titleEl.setAttribute('tabindex', '0');
+  titleEl.setAttribute('aria-expanded', initialOpen ? 'true' : 'false');
+  const toggle = () => {
+    const nowOpen = sec.classList.toggle('collapsed') === false;
+    COLLAPSE_STATE.set(stateKey, nowOpen);
+    titleEl.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
+  };
+  titleEl.addEventListener('click', (e) => {
+    if (e.target.closest('.help-btn')) return;
+    toggle();
+  });
+  titleEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+  });
+  return sec;
 };
 export const row = (label, ...inputs) => {
   const key = strip(label);

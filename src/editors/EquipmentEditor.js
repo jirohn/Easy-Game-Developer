@@ -12,6 +12,7 @@ import { scriptParamsUI } from '../ui/ScriptParams.js';
 import { modelSection } from '../ui/ModelPicker.js';
 import { clone, uid, disposeObject } from '../engine/utils.js';
 import { el, section, row, button, num, text, textarea, color, check, select, vec3, listItem, clear, hint, help } from '../ui/ui.js';
+import { inspectorTabs } from '../ui/InspectorTabs.js';
 
 const CAT_ICON = { weapon: '⚔️', consumable: '🧪', tool: '⛏️' };
 
@@ -33,6 +34,7 @@ export class EquipmentEditor {
     this.camera.position.set(2.0, 1.6, 2.8);
     this.selectedId = null;
     this.partIndex = -1;
+    this.rightTab = 'stats';
     this.inHand = false;
     this.spin = true;
     this.lastRev = -1;
@@ -65,6 +67,7 @@ export class EquipmentEditor {
         const hit = ray.intersectObject(this.model, true)[0];
         if (this.tc?.dragging || down.gizmo) { down = null; return; }
         this.partIndex = hit ? hit.object.userData.partIndex ?? -1 : -1;
+        if (this.partIndex >= 0) this.rightTab = 'model';
         this.updateHelper();
         this.attachGizmo();
         this.renderRight();
@@ -211,7 +214,7 @@ export class EquipmentEditor {
   renderLeft() {
     const L = clear(this.app.left);
     const P = this.project;
-    L.append(section('✨ IA', help("**✨ IA**\nSección de configuración: ✨ IA.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/equipment-ia.gif"), button('✨ Generar objeto con IA', () => openAIDialog({
+    L.append(section({ title: '✨ IA', collapsible: true, open: true, key: 'eq:ai' }, help("**✨ IA**\nSección de configuración: ✨ IA.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/equipment-ia.gif"), button('✨ Generar objeto con IA', () => openAIDialog({
       title: 'Generar objeto de equipo',
       intro: 'Describe el arma, consumible o herramienta. La IA crea el modelo por piezas y sus estadísticas.',
       placeholder: 'Ej.: un hacha vikinga de doble filo con mango largo de madera',
@@ -219,12 +222,13 @@ export class EquipmentEditor {
       run: async (prompt) => { const it = await aiGenerateItem(P, prompt); this.selectedId = it.id; this.partIndex = -1; this.app.commit('Objeto IA'); this.rebuildModel(); this.renderPanels(); return `«${it.name}» creado con ${it.parts.length} piezas`; },
     }), 'primary block')));
     for (const [cat, label] of Object.entries(ITEM_CATEGORIES)) {
+      const items = P.items.filter((i) => i.category === cat);
       const list = el('div', { class: 'list' });
-      for (const it of P.items.filter((i) => i.category === cat)) {
+      for (const it of items) {
         list.append(listItem(it.name, { icon: CAT_ICON[cat], active: it.id === this.selectedId, onClick: () => { this.selectedId = it.id; this.partIndex = -1; this.rebuildModel(); this.renderPanels(); } }));
       }
-      if (!list.children.length) list.append(el('div', { class: 'hint' }, `Aún no hay ${label.toLowerCase()}s: pulsa «+ Nuevo» o pídeselo a la IA de arriba.`));
-      L.append(section(`${CAT_ICON[cat]} ${label}s`, help(`**${CAT_ICON[cat]} ${label}s**\nSección de configuración: ${CAT_ICON[cat]} ${label}s.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.`, "assets/hints/equipment-cat-icon-cat-label-s.gif"), list,
+      if (!list.children.length) list.append(el('div', { class: 'hint' }, `Sin ${label.toLowerCase()}s aún.`));
+      L.append(section({ title: `${CAT_ICON[cat]} ${label}s`, collapsible: true, open: true, key: 'eq:cat:' + cat, badge: items.length }, help(`**${CAT_ICON[cat]} ${label}s**\nSección de configuración: ${CAT_ICON[cat]} ${label}s.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.`, "assets/hints/equipment-cat-icon-cat-label-s.gif"), list,
         button('+ Nuevo', () => { const it = createItem(cat); P.items.push(it); this.selectedId = it.id; this.partIndex = 0; this.app.commit('Nuevo objeto'); this.rebuildModel(); this.renderPanels(); }, 'small')));
     }
   }
@@ -236,51 +240,63 @@ export class EquipmentEditor {
     const P = this.project;
     const commit = (label, rebuild = true) => { this.app.commit(label); if (rebuild) this.rebuildModel(); };
 
-    const subtypes = ITEM_SUBTYPES[it.category];
-    R.append(section(`${CAT_ICON[it.category]} Objeto`, help(`**${CAT_ICON[it.category]} Objeto**\nSección de configuración: ${CAT_ICON[it.category]} Objeto.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.`, "assets/hints/equipment-cat-icon-it-category-objeto.gif"),
-      row('Nombre', text(it.name, (v) => { it.name = v; commit('Renombrar objeto', false); this.renderLeft(); })),
-      row('Categoría', select(ITEM_CATEGORIES, it.category, (v) => { it.category = v; it.subtype = Object.keys(ITEM_SUBTYPES[v])[0]; commit('Categoría', false); this.renderPanels(); })),
-      row('Tipo', select(subtypes, it.subtype, (v) => { it.subtype = v; commit('Tipo', false); this.renderRight(); })),
-      row('Descripción', textarea(it.description, (v) => { it.description = v; commit('Descripción', false); }, { rows: 2 })),
-      el('div', { class: 'btn-row' },
-        button('Duplicar', () => { const c = clone(it); c.id = uid('itm'); c.name += ' (copia)'; P.items.push(c); this.selectedId = c.id; this.app.commit('Duplicar objeto'); this.rebuildModel(); this.renderPanels(); }, 'small'),
-        button('Borrar', () => {
-          if (!confirm('¿Borrar ' + it.name + '?')) return;
-          P.items = P.items.filter((x) => x !== it);
-          P.player.startItems = P.player.startItems.filter((s) => s.itemId !== it.id);
-          this.selectedId = P.items[0]?.id;
-          this.app.commit('Borrar objeto'); this.rebuildModel(); this.renderPanels();
-        }, 'small danger'))));
+    const tabs = [
+      { id: 'stats', icon: CAT_ICON[it.category], label: 'Objeto' },
+      { id: 'model', icon: '🧩', label: 'Modelo', badge: it.parts.length },
+      { id: 'logic', icon: '⚡', label: 'Uso', badge: it.scriptId ? 1 : 0 },
+    ];
+    if (!tabs.some((t) => t.id === this.rightTab)) this.rightTab = 'stats';
+    R.append(inspectorTabs(tabs, this.rightTab, (id) => { this.rightTab = id; this.renderRight(); }));
 
-    const fields = STAT_FIELDS[it.category][it.subtype] || STAT_FIELDS[it.category]._ || [];
-    const stats = section('Estadísticas', help("**Estadísticas**\nSección de configuración: Estadísticas.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/equipment-estadisticas.gif"), ...fields.map(([k, label, step]) =>
-      row(label, num(it.stats[k] ?? 0, (v) => { it.stats[k] = v; commit('Estadística', false); }, { step, min: 0 }))));
-    if (it.subtype === 'torch') stats.append(row('Color luz', color(it.stats.lightColor || '#ffb347', (v, d) => { it.stats.lightColor = v; if (d) commit('Luz', false); })));
-    if (it.subtype === 'key') stats.append(hint('Las puertas con el micro-código "Puerta" piden una llave por su nombre.'));
-    R.append(stats);
+    if (this.rightTab === 'stats') {
+      const subtypes = ITEM_SUBTYPES[it.category];
+      R.append(section(`${CAT_ICON[it.category]} Objeto`, help(`**${CAT_ICON[it.category]} Objeto**\nSección de configuración: ${CAT_ICON[it.category]} Objeto.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.`, "assets/hints/equipment-cat-icon-it-category-objeto.gif"),
+        row('Nombre', text(it.name, (v) => { it.name = v; commit('Renombrar objeto', false); this.renderLeft(); })),
+        row('Categoría', select(ITEM_CATEGORIES, it.category, (v) => { it.category = v; it.subtype = Object.keys(ITEM_SUBTYPES[v])[0]; commit('Categoría', false); this.renderPanels(); })),
+        row('Tipo', select(subtypes, it.subtype, (v) => { it.subtype = v; commit('Tipo', false); this.renderRight(); })),
+        row('Descripción', textarea(it.description, (v) => { it.description = v; commit('Descripción', false); }, { rows: 2 })),
+        el('div', { class: 'btn-row' },
+          button('Duplicar', () => { const c = clone(it); c.id = uid('itm'); c.name += ' (copia)'; P.items.push(c); this.selectedId = c.id; this.app.commit('Duplicar objeto'); this.rebuildModel(); this.renderPanels(); }, 'small'),
+          button('Borrar', () => {
+            if (!confirm('¿Borrar ' + it.name + '?')) return;
+            P.items = P.items.filter((x) => x !== it);
+            P.player.startItems = P.player.startItems.filter((s) => s.itemId !== it.id);
+            this.selectedId = P.items[0]?.id;
+            this.app.commit('Borrar objeto'); this.rebuildModel(); this.renderPanels();
+          }, 'small danger'))));
 
-    // Modelo 3D del arma u objeto
+      const fields = STAT_FIELDS[it.category][it.subtype] || STAT_FIELDS[it.category]._ || [];
+      const stats = section('Estadísticas', help("**Estadísticas**\nSección de configuración: Estadísticas.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/equipment-estadisticas.gif"), ...fields.map(([k, label, step]) =>
+        row(label, num(it.stats[k] ?? 0, (v) => { it.stats[k] = v; commit('Estadística', false); }, { step, min: 0 }))));
+      if (it.subtype === 'torch') stats.append(row('Color luz', color(it.stats.lightColor || '#ffb347', (v, d) => { it.stats.lightColor = v; if (d) commit('Luz', false); })));
+      if (it.subtype === 'key') stats.append(hint('Las puertas con el micro-código "Puerta" piden una llave por su nombre.'));
+      R.append(stats);
+      return;
+    }
+
+    if (this.rightTab === 'logic') {
+      const sc = section('⚡ Micro-código al usar', help("**⚡ Micro-código al usar**\nSección de configuración: ⚡ Micro-código al usar.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/equipment-micro-codigo-al-usar.gif"),
+        row('Script', select([['', '— Comportamiento por defecto —'], ...P.scripts.map((s) => [s.id, s.name])], it.scriptId, (v) => { it.scriptId = v; it.scriptParams = {}; commit('Micro-código del objeto', false); this.renderRight(); })),
+        hint('Si el micro-código tiene onUse(player, item), sustituye al comportamiento por defecto.'));
+      const def = P.scripts.find((s) => s.id === it.scriptId);
+      if (def) {
+        it.scriptParams ??= {};
+        sc.append(...scriptParamsUI(P, def.code, it.scriptParams, (k, v) => { it.scriptParams[k] = v; commit('Variable ' + k, false); }));
+        sc.append(button('Editar micro-código', () => this.app.openScript(def.id), 'small'));
+      }
+      R.append(sc);
+      return;
+    }
+
+    // Pestaña Modelo: modelo 3D importado + piezas editables
     R.append(modelSection(this.app, {
       own: it.model?.modelId ? it.model : null,
       defFit: 'length',
       set: (ov, label) => { if (ov) it.model = ov; else delete it.model; commit(label || 'Modelo del objeto'); this.renderRight(); },
     }));
-    if (it.model?.modelId) R.lastChild.append(hint('Las piezas de abajo siguen marcando el tamaño y el agarre: el modelo se ajusta a ellas. Si sale girado en la mano, usa Giro o ajusta las piezas.'));
+    if (it.model?.modelId) R.lastChild.append(hint('Las piezas de abajo marcan el tamaño y el agarre al ajustar el modelo 3D.'));
 
-    // Micro-código del objeto (onUse)
-    const sc = section('⚡ Micro-código al usar', help("**⚡ Micro-código al usar**\nSección de configuración: ⚡ Micro-código al usar.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/equipment-micro-codigo-al-usar.gif"),
-      row('Script', select([['', '— Comportamiento por defecto —'], ...P.scripts.map((s) => [s.id, s.name])], it.scriptId, (v) => { it.scriptId = v; it.scriptParams = {}; commit('Micro-código del objeto', false); this.renderRight(); })),
-      hint('Si el micro-código tiene onUse(player, item), sustituye al comportamiento por defecto.'));
-    const def = P.scripts.find((s) => s.id === it.scriptId);
-    if (def) {
-      it.scriptParams ??= {};
-      sc.append(...scriptParamsUI(P, def.code, it.scriptParams, (k, v) => { it.scriptParams[k] = v; commit('Variable ' + k, false); }));
-      sc.append(button('Editar micro-código', () => this.app.openScript(def.id), 'small'));
-    }
-    R.append(sc);
-
-    // Piezas del modelo
-    const parts = section(`Modelo (${it.parts.length} piezas)`, help(`**Modelo (${it.parts.length} piezas)**\nSección de configuración: Modelo (${it.parts.length} piezas).\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.`, "assets/hints/equipment-modelo-it-parts-length-piezas.gif"));
+    const parts = section({ title: `Modelo (${it.parts.length} piezas)`, collapsible: true, open: true, key: 'eq:parts' }, help(`**Modelo (${it.parts.length} piezas)**\nSección de configuración: Modelo (${it.parts.length} piezas).\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.`, "assets/hints/equipment-modelo-it-parts-length-piezas.gif"));
     const plist = el('div', { class: 'list', style: { maxHeight: '160px' } });
     it.parts.forEach((p, i) => plist.append(listItem(`${i + 1}. ${PART_SHAPES[p.shape]}`, {
       icon: el('i', { style: { display: 'inline-block', width: '12px', height: '12px', borderRadius: '3px', background: p.color } }),

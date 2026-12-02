@@ -15,20 +15,31 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 // una mancha negra por cada gota. Se ocultan solo mientras se calcula la AO;
 // overrideVisibility/restoreVisibility guardan y devuelven su visibilidad real.
 const _gtaoOverrideVisibility = GTAOPass.prototype.overrideVisibility;
+const _noAOCache = new WeakMap();
 GTAOPass.prototype.overrideVisibility = function () {
   _gtaoOverrideVisibility.call(this);
-  this.scene.traverse((o) => { if (o.userData?.noAO) o.visible = false; });
+  const sc = this.scene;
+  if (!sc) return;
+  let st = _noAOCache.get(sc);
+  const now = performance.now();
+  if (!st || now - st.t > 1000 || st.count !== sc.children.length) {
+    const list = [];
+    sc.traverse((o) => { if (o.userData?.noAO) list.push(o); });
+    st = { list, t: now, count: sc.children.length };
+    _noAOCache.set(sc, st);
+  }
+  for (let i = 0; i < st.list.length; i++) st.list[i].visible = false;
 };
 
 export const QUALITY_NAMES = { minimal: 'Mínima', low: 'Baja', medium: 'Media', high: 'Alta', ultra: 'Ultra', custom: 'Personalizada' };
 
 export const PRESETS = {
   // mínima: para ordenadores lentos. Agua quieta (espuma por textura), sin sombras ni efectos, poca hierba y vida marina
-  minimal: { batching: true, texMax: 512, lod: true, lodBias: 1.8, ibl: false, renderScale: 0.6, shadows: 'off', aa: 'off', bloom: 0, ao: false, grade: 0, vignette: 0, sharpen: 0, drawDistance: 0.6, water: 'minimal', particles: 0.25, objectDistance: 60, detailDistance: 15, marineDistance: 12, grassDensity: 0.2, marineDensity: 0.2 },
-  low: { batching: true, texMax: 1024, lod: true, lodBias: 1.4, ibl: true, renderScale: 0.75, shadows: 'off', aa: 'fxaa', bloom: 0, ao: false, grade: 0, vignette: 0, sharpen: 0, drawDistance: 0.75, water: 'low', particles: 0.5, objectDistance: 90, detailDistance: 30, marineDistance: 22, grassDensity: 0.5, marineDensity: 0.4 },
-  medium: { batching: true, texMax: 2048, lod: true, lodBias: 1, ibl: true, renderScale: 1, shadows: 'low', aa: 'fxaa', bloom: 0.2, ao: false, grade: 0.5, vignette: 0.12, sharpen: 0, drawDistance: 1, water: 'medium', particles: 1, objectDistance: 160, detailDistance: 50, marineDistance: 35, grassDensity: 0.8, marineDensity: 0.7 },
-  high: { batching: true, texMax: 2048, lod: true, lodBias: 0.75, ibl: true, renderScale: 1, shadows: 'high', aa: 'smaa', bloom: 0.35, ao: false, grade: 0.8, vignette: 0.18, sharpen: 0.15, drawDistance: 1.3, water: 'high', particles: 1.5, objectDistance: 260, detailDistance: 80, marineDistance: 55, grassDensity: 1, marineDensity: 1 },
-  ultra: { batching: true, texMax: 4096, lod: true, lodBias: 0.5, ibl: true, renderScale: 1.25, shadows: 'ultra', aa: 'smaa', bloom: 0.45, ao: true, grade: 1, vignette: 0.2, sharpen: 0.25, drawDistance: 1.8, water: 'ultra', particles: 2.5, objectDistance: 500, detailDistance: 130, marineDistance: 90, grassDensity: 1.2, marineDensity: 1.3 },
+  minimal: { batching: true, texMax: 512, lod: true, lodBias: 1.8, ibl: false, renderScale: 0.6, shadows: 'off', aa: 'off', bloom: 0, ao: false, grade: 0, vignette: 0, sharpen: 0, drawDistance: 0.6, water: 'minimal', particles: 0.25, objectDistance: 60, detailDistance: 15, marineDistance: 12, grassDensity: 0.2, marineDensity: 0.2, toneMapping: 'none', exposure: 1 },
+  low: { batching: true, texMax: 1024, lod: true, lodBias: 1.4, ibl: true, renderScale: 0.75, shadows: 'off', aa: 'fxaa', bloom: 0, ao: false, grade: 0, vignette: 0, sharpen: 0, drawDistance: 0.75, water: 'low', particles: 0.5, objectDistance: 90, detailDistance: 30, marineDistance: 22, grassDensity: 0.5, marineDensity: 0.4, toneMapping: 'none', exposure: 1 },
+  medium: { batching: true, texMax: 2048, lod: true, lodBias: 1, ibl: true, renderScale: 1, shadows: 'low', aa: 'fxaa', bloom: 0.18, ao: false, grade: 0.5, vignette: 0.12, sharpen: 0, drawDistance: 1, water: 'medium', particles: 1, objectDistance: 160, detailDistance: 50, marineDistance: 35, grassDensity: 0.8, marineDensity: 0.7, toneMapping: 'agx', exposure: 1.04 },
+  high: { batching: true, texMax: 2048, lod: true, lodBias: 0.75, ibl: true, renderScale: 1, shadows: 'high', aa: 'smaa', bloom: 0.28, ao: false, grade: 0.8, vignette: 0.16, sharpen: 0.15, drawDistance: 1.3, water: 'high', particles: 1.5, objectDistance: 260, detailDistance: 80, marineDistance: 55, grassDensity: 1, marineDensity: 1, toneMapping: 'agx', exposure: 1.05 },
+  ultra: { batching: true, texMax: 4096, lod: true, lodBias: 0.5, ibl: true, renderScale: 1.25, shadows: 'ultra', aa: 'smaa', bloom: 0.36, ao: true, grade: 1, vignette: 0.18, sharpen: 0.22, drawDistance: 1.8, water: 'ultra', particles: 2.5, objectDistance: 500, detailDistance: 130, marineDistance: 90, grassDensity: 1.2, marineDensity: 1.3, toneMapping: 'agx', exposure: 1.05 },
 };
 
 export const OPTIONS = {
@@ -59,11 +70,8 @@ const listeners = new Set();
 
 export function graphicsDefaults(projectGraphics) {
   const pg = projectGraphics || {};
-  // El proyecto puede pedir un preset concreto (quality: 'high', 'ultra'…) o usar 'custom'.
-  // Cualquier clave adicional (bloom, vignette, sombras, AA, renderScale, drawDistance…)
-  // actúa como ajuste por encima del preset, para que los juegos exportados arranquen
-  // con la calidad que eligió su autor en lugar de forzar siempre Mínima.
-  const preset = PRESETS[pg.quality] ? pg.quality : (PRESETS[pg.preset] ? pg.preset : 'minimal');
+  const fallback = isTouch ? 'medium' : 'high';
+  const preset = PRESETS[pg.quality] ? pg.quality : (PRESETS[pg.preset] ? pg.preset : fallback);
   const own = Object.fromEntries(Object.entries(pg).filter(([k]) => k !== 'quality' && k !== 'preset'));
   return { ...BASE, ...PRESETS[preset], ...own, quality: preset };
 }
@@ -71,11 +79,11 @@ export function graphicsDefaults(projectGraphics) {
 export function loadGraphics(projectGraphics) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* sin datos */ }
-  // versión 3: los ajustes guardados con la versión anterior (forzaba Mínima) se descartan.
-  // El proyecto manda: su calidad gráfica prevalece sobre las preferencias guardadas,
-  // para que un juego se vea tal como su autor lo diseñó.
   if (saved.v !== 3) saved = {};
-  current = { ...saved, ...graphicsDefaults(projectGraphics), v: 3 };
+  const hasProject = projectGraphics && Object.keys(projectGraphics).length > 0;
+  current = hasProject
+    ? { ...saved, ...graphicsDefaults(projectGraphics), v: 3 }
+    : { ...graphicsDefaults(null), ...saved, v: 3 };
   return current;
 }
 
@@ -128,8 +136,11 @@ export function applyScene(scene, camera, s = getGraphics()) {
   }
   if (camera) {
     camera.userData.farBase ??= camera.far;
-    camera.far = camera.userData.farBase * Math.max(1, s.drawDistance);
-    camera.updateProjectionMatrix();
+    const nextFar = camera.userData.farBase * Math.max(1, s.drawDistance);
+    if (Math.abs(camera.far - nextFar) > 1e-3) {
+      camera.far = nextFar;
+      camera.updateProjectionMatrix();
+    }
   }
 }
 
@@ -213,6 +224,8 @@ export const WaterLensShader = {
   `,
 };
 
+const _pfSize = new THREE.Vector2();
+
 export class PostFX {
   constructor(renderer) {
     this.renderer = renderer;
@@ -237,18 +250,18 @@ export class PostFX {
 
   build(scene, camera, s) {
     this.dispose();
-    const r = this.renderer, size = r.getDrawingBufferSize(new THREE.Vector2());
+    const r = this.renderer, size = r.getDrawingBufferSize(_pfSize);
     const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 0 });
     const c = new EffectComposer(r, target);
     c.addPass(new RenderPass(scene, camera));
     if (s.ao) {
       const ao = new GTAOPass(scene, camera, size.x, size.y);
       ao.output = GTAOPass.OUTPUT.Default;
-      ao.blendIntensity = 0.85;
-      ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1, samples: 12 });
+      ao.blendIntensity = 0.78;
+      ao.updateGtaoMaterial({ radius: 0.65, distanceExponent: 1.4, thickness: 1.4, scale: 1, samples: 10 });
       c.addPass(ao);
     }
-    if (s.bloom > 0) { this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), s.bloom, 0.45, 0.82); c.addPass(this.bloom); }
+    if (s.bloom > 0) { this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), s.bloom, 0.4, 0.92); c.addPass(this.bloom); }
     if (s.grade > 0 || s.vignette > 0 || s.sharpen > 0) { this.grade = new ShaderPass(GradeShader); c.addPass(this.grade); }
     this.lensPass = new ShaderPass(WaterLensShader);
     this.lensPass.enabled = false;
@@ -262,14 +275,14 @@ export class PostFX {
   }
 
   update(s) {
-    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    const size = this.renderer.getDrawingBufferSize(_pfSize);
     if (this.bloom) this.bloom.strength = s.bloom;
     if (this.grade) {
       const u = this.grade.uniforms, k = s.grade;
       u.uSat.value = 1 + (s.saturation - 1) * k; u.uCon.value = 1 + (s.contrast - 1) * k;
-      u.uVig.value = s.vignette; u.uSharp.value = s.sharpen; u.uTexel.value.set(1 / size.x, 1 / size.y);
+      u.uVig.value = s.vignette; u.uSharp.value = s.sharpen; u.uTexel.value.set(1 / Math.max(1, size.x), 1 / Math.max(1, size.y));
     }
-    if (this.fxaa) this.fxaa.material.uniforms.resolution.value.set(1 / size.x, 1 / size.y);
+    if (this.fxaa) this.fxaa.material.uniforms.resolution.value.set(1 / Math.max(1, size.x), 1 / Math.max(1, size.y));
   }
 
   render(scene, camera, s = getGraphics()) {
@@ -280,7 +293,7 @@ export class PostFX {
       const l = this.lens, on = this.lensOn();
       this.lensPass.enabled = on;
       if (on) {
-        const u = this.lensPass.uniforms, sz = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+        const u = this.lensPass.uniforms, sz = this.renderer.getDrawingBufferSize(_pfSize);
         u.uTime.value = performance.now() / 1000; u.uUnder.value = l.under; u.uDrops.value = l.drops; u.uAspect.value = sz.x / Math.max(1, sz.y);
         if (l.color) u.uWaterCol.value.copy(l.color);
       }
@@ -290,7 +303,7 @@ export class PostFX {
 
   setSize() {
     if (!this.composer) return;
-    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    const size = this.renderer.getDrawingBufferSize(_pfSize);
     this.composer.setPixelRatio(1);
     this.composer.setSize(size.x, size.y);
     this.update(getGraphics());

@@ -713,6 +713,8 @@ export class PlayMode {
     const QN = { high: 'Alta', medium: 'Media', low: 'Baja', minimal: 'Mínima', res: 'menos resolución' };
     this.autoQ = new AutoQuality((q) => this.toast?.(`Iba lento: calidad gráfica ${QN[q] || q} (se cambia en Opciones gráficas)`, 4));
     this.canvas = this.renderer.domElement;
+    this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this._ctxLost = true; });
+    this.canvas.addEventListener('webglcontextrestored', () => { this._ctxLost = false; this._resize(); });
     this.root.prepend(this.canvas);
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 800);
     this._resize = () => {
@@ -1397,16 +1399,26 @@ export class PlayMode {
 
   // ---------- Bucle ----------
   _tick() {
+    if (this._ctxLost) return;
     // hasta 10 fps el juego va a velocidad real (antes, por debajo de 20 fps todo iba a cámara lenta)
     const dt = Math.min(this.clock.getDelta(), 0.1);
     this.ui?.update(false, dt);
     if (this.started && !this._storyBegun && !this.ended) { this._storyBegun = true; this.story?.start(); }
     if (!this.ended && this._active() && !this.ui?.paused && this.started) {
       this.time += dt;
-      for (const t of this.timers) t.t -= dt;
-      const due = this.timers.filter((t) => t.t <= 0);
-      this.timers = this.timers.filter((t) => t.t > 0);
-      due.forEach((t) => t.fn());
+      if (this.timers.length) {
+        let anyDue = false;
+        for (let i = 0; i < this.timers.length; i++) {
+          this.timers[i].t -= dt;
+          if (this.timers[i].t <= 0) anyDue = true;
+        }
+        if (anyDue) {
+          const due = [], keep = [];
+          for (let i = 0; i < this.timers.length; i++) (this.timers[i].t <= 0 ? due : keep).push(this.timers[i]);
+          this.timers = keep;
+          for (let i = 0; i < due.length; i++) due[i].fn();
+        }
+      }
       this.story?.update(dt);
       this._refreshColliders();
       this.env.update(dt);
@@ -1443,6 +1455,7 @@ export class PlayMode {
       this._updateBuild();
     }
     GRASS_UNIFORMS.player.value.copy(this.p.pos);
+    GRASS_UNIFORMS.time.value = performance.now() / 1000;
     WET_TIME.value += dt;
     // pelo, ropa y partes blandas: viento del mundo y agua
     const Wt = this.terrain?.water;
@@ -1506,27 +1519,43 @@ export class PlayMode {
     try { this.lod.update(this.camera); } catch (e) { console.warn('LOD:', e); this.lod.dispose(); this.lod = null; }
   }
 
+  _sameXf(o, snap, pe = 0.005, qe = 0.0005) {
+    const p = o.position, q = o.quaternion, s = o.scale;
+    return snap
+      && Math.abs(snap[0] - p.x) < pe && Math.abs(snap[1] - p.y) < pe && Math.abs(snap[2] - p.z) < pe
+      && Math.abs(snap[3] - q.x) < qe && Math.abs(snap[4] - q.y) < qe && Math.abs(snap[5] - q.z) < qe && Math.abs(snap[6] - q.w) < qe
+      && snap[7] === s.x && snap[8] === s.y && snap[9] === s.z;
+  }
+  _saveXf(o, snap) {
+    const p = o.position, q = o.quaternion, s = o.scale;
+    if (!snap) snap = new Float64Array(10);
+    snap[0] = p.x; snap[1] = p.y; snap[2] = p.z;
+    snap[3] = q.x; snap[4] = q.y; snap[5] = q.z; snap[6] = q.w;
+    snap[7] = s.x; snap[8] = s.y; snap[9] = s.z;
+    return snap;
+  }
+
   _refreshColliders() {
-    this._colliders = [];
-    this._meshColliders = [];
-    this._pieceSurfaces = [];
-    for (const h of this.handles) {
+    (this._colliders ??= []).length = 0;
+    (this._meshColliders ??= []).length = 0;
+    (this._pieceSurfaces ??= []).length = 0;
+    for (let hi = 0; hi < this.handles.length; hi++) {
+      const h = this.handles[hi];
       if (h.destroyed || !h.collidable) continue;
       if (h.object.userData.surface) { this._pieceSurfaces.push(h); continue; }
+      const o = h.object;
       if (h.type === 'build') {
-        const o = h.object, key = o.position.toArray().join() + o.rotation.y + o.scale.toArray().join();
-        // los modelos de las Parts llegan más tarde: se cuenta cuántas mallas tiene (cada segundo, no en cada fotograma)
         if (h._nT === undefined || this.time - h._nT > 1) { h._nT = this.time; let c = 0; o.traverse((m) => { if (m.isMesh) c++; }); h._nMesh = c; }
         const n = h._nMesh;
-        if (h._boxKey !== key + '|' + n) {
-          h._boxKey = key + '|' + n;
+        if (!this._sameXf(o, h._snapBuild, 1e-4, 1e-4) || h._nMeshPrev !== n) {
+          h._snapBuild = this._saveXf(o, h._snapBuild);
+          h._nMeshPrev = n;
           h._boxes = [];
           h._buildMesh = null;
           o.updateMatrixWorld(true);
-          // cajas simples: caja (rápida); paredes con huecos, modelos propios y formas raras: sus triángulos
           let exact = false;
           o.traverse((m) => {
-            if (!(m.isMesh && m.userData.solid !== false && !m.userData.particleHelper && solidMesh(m, o))) return;   // también el modelo 3D que sustituye a la forma
+            if (!(m.isMesh && m.userData.solid !== false && !m.userData.particleHelper && solidMesh(m, o))) return;
             if (boxLikeMesh(m)) h._boxes.push(visibleBox(m));
             else exact = true;
           });
@@ -1540,26 +1569,24 @@ export class PlayMode {
       } else if (h.type === 'npc' || h.type === 'trigger' || h.type === 'pickup' || h.data?.collisionShape === 'box') {
         this._colliders.push({ h, box: h.getBox() });
       } else if (h.type === 'vehicle' || this._isMoving(h)) {
-        // vehículos y objetos que se mueven: una caja por cada pieza que se ve (no una caja enorme para todo)
-        const o = h.object, key = o.position.toArray().map((v) => v.toFixed(2)).join() + o.quaternion.toArray().map((v) => v.toFixed(3)).join() + o.scale.toArray().join();
-        if (h._partKey !== key) { h._partKey = key; h._partBoxes = partBoxes(o); }
+        if (!this._sameXf(o, h._snapPart)) { h._snapPart = this._saveXf(o, h._snapPart); h._partBoxes = partBoxes(o); }
         if (h._partBoxes.length) for (const box of h._partBoxes) this._colliders.push({ h, box });
       } else if ((h.data?.collisionShape || 'exact') === 'exact') {
-        // colisión EXACTA con los triángulos de lo que se ve (modelos 3D, decorado, primitivas, objetos compuestos…)
-        const o = h.object, key = o.position.toArray().map((v) => v.toFixed(2)).join() + o.quaternion.toArray().map((v) => v.toFixed(3)).join() + o.scale.toArray().join();
-        if (h._meshKey !== key) {
-          if (h._meshKey) h._moves = (h._moves || 0) + 1;
-          h._meshKey = key;
-          const rig = o.userData.rig || o.userData.modelOverride;
-          const ck = rig?.data?.model ? rig.data.model.id + '|' + ModelCacheSig(rig.data.model) + '|' + key + '|' + h.type : null;
-          h._mesh = (ck && COLLIDER_CACHE.get(ck)) || new MeshCollider(o);
-          if (ck) { COLLIDER_CACHE.set(ck, h._mesh); if (COLLIDER_CACHE.size > 300) COLLIDER_CACHE.delete(COLLIDER_CACHE.keys().next().value); }
+        if (!this._sameXf(o, h._snapMesh)) {
+          h._snapMesh = this._saveXf(o, h._snapMesh);
+          const key = o.position.toArray().map((v) => v.toFixed(2)).join() + o.quaternion.toArray().map((v) => v.toFixed(3)).join() + o.scale.toArray().join();
+          if (h._meshKey && h._meshKey !== key) h._moves = (h._moves || 0) + 1;
+          if (h._meshKey !== key) {
+            h._meshKey = key;
+            const rig = o.userData.rig || o.userData.modelOverride;
+            const ck = rig?.data?.model ? rig.data.model.id + '|' + ModelCacheSig(rig.data.model) + '|' + key + '|' + h.type : null;
+            h._mesh = (ck && COLLIDER_CACHE.get(ck)) || new MeshCollider(o);
+            if (ck) { COLLIDER_CACHE.set(ck, h._mesh); if (COLLIDER_CACHE.size > 300) COLLIDER_CACHE.delete(COLLIDER_CACHE.keys().next().value); }
+          }
         }
-        if (h._mesh.count) this._meshColliders.push({ h, mc: h._mesh });
+        if (h._mesh?.count) this._meshColliders.push({ h, mc: h._mesh });
       } else if (h.data?.collisionShape === 'shape') {
-        // por columnas (más rápida, sin huecos por dentro)
-        const o = h.object, key = o.position.toArray().map((v) => v.toFixed(2)).join() + o.quaternion.toArray().map((v) => v.toFixed(3)).join() + o.scale.toArray().join();
-        if (h._shapeKey !== key) { h._shapeKey = key; h._shapeBoxes = shapeBoxes(o); }
+        if (!this._sameXf(o, h._snapShape)) { h._snapShape = this._saveXf(o, h._snapShape); h._shapeBoxes = shapeBoxes(o); }
         if (h._shapeBoxes.length) for (const box of h._shapeBoxes) this._colliders.push({ h, box });
       } else this._colliders.push({ h, box: h.getBox() });
     }
@@ -1568,9 +1595,10 @@ export class PlayMode {
   // ¿Se está moviendo a menudo? (un micro-código lo mueve): entonces cajas por pieza, que se recalculan rápido
   _isMoving(h) {
     if (h.body && !h.body.sleep) return true;
-    const k = h.object.position.toArray().map((v) => v.toFixed(2)).join() + h.object.quaternion.toArray().map((v) => v.toFixed(3)).join();
-    if (h._mvKey !== undefined && h._mvKey !== k) h._mvT = this.time;
-    h._mvKey = k;
+    if (!this._sameXf(h.object, h._snapMv)) {
+      if (h._snapMv) h._mvT = this.time;
+      h._snapMv = this._saveXf(h.object, h._snapMv);
+    }
     return h._mvT !== undefined && this.time - h._mvT < 1.5;
   }
 

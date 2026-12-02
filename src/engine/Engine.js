@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { getGraphics, onGraphicsChange, applyRenderer, applyScene, PostFX, FpsMeter, AutoQuality } from './Graphics.js';
 import { cullScene } from './Culling.js';
 import { getEditorRender, setEditorRender, applyRenderMode, renderModeBar } from './EditorRender.js';
+import { GRASS_UNIFORMS } from './GrassSystem.js';
 
 export class Engine {
   constructor(container) {
@@ -12,6 +13,8 @@ export class Engine {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     applyRenderer(this.renderer);
     this.post = new PostFX(this.renderer);
+    this.renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this._ctxLost = true; });
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => { this._ctxLost = false; this.resize(); });
     container.appendChild(this.renderer.domElement);
     this.fps = new FpsMeter(container);
     // si el editor va lento, baja la calidad solo
@@ -85,7 +88,8 @@ export class Engine {
 
   tick() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
-    if (this.paused || !this.view) return;
+    if (this.paused || !this.view || this._ctxLost) return;
+    GRASS_UNIFORMS.time.value = performance.now() / 1000;
     this.view.update?.(dt);
     // en el editor se ven todos los objetos; el césped y la vida marina sí respetan su distancia
     cullScene(this.view.scene, this.view.camera, { objects: false });

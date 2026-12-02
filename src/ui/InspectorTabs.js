@@ -36,12 +36,17 @@ export function inspectorTabs(items, active, onSelect) {
   right.onclick = () => { nav.scrollLeft += 170; };
 
   for (const it of items) {
+    const hasBadge = it.badge !== undefined && it.badge !== null && it.badge !== '' && it.badge !== 0;
+    const cls = [it.id === active ? 'active' : '', it.adv ? 'adv' : ''].filter(Boolean).join(' ');
     const b = el('button', {
       type: 'button',
-      class: it.id === active ? 'active' : '',
+      class: cls,
       title: it.title || it.label,
       onclick: () => onSelect(it.id),
-    }, el('span', { class: 'it-ico' }, it.icon || '•'), el('span', { class: 'it-label' }, it.label));
+    },
+    el('span', { class: 'it-ico' }, it.icon || '•'),
+    el('span', { class: 'it-label' }, it.label),
+    hasBadge ? el('span', { class: 'it-badge' }, String(it.badge)) : null);
     nav.append(b);
   }
   const on = nav.querySelector('.active');

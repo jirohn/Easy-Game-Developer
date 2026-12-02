@@ -2,21 +2,16 @@
   "name": "easy-game-developer",
   "version": "0.1.62",
   "description": "Easy Game Developer - motor de juegos 3D con terrenos modulares (Electron + three.js)",
-  "main": "main.js",
+  "main": "server.js",
   "scripts": {
-    "start": "electron .",
-    "dev": "electron . --dev",
-    "dist:win": "electron-builder --win nsis portable --publish never",
+    "start": "node server.js",
+    "dev": "node tools/build-web.mjs && node server.js",
+    "build": "node tools/build-web.mjs",
     "build:web": "node tools/build-web.mjs"
   },
   "dependencies": {
-    "three": "^0.170.0",
-    "electron-updater": "^6.3.9"
-  },
-  "devDependencies": {
-    "electron": "^33.0.0",
-    "electron-builder": "^25.1.8",
-    "esbuild": "^0.24.0"
+    "esbuild": "^0.24.0",
+    "three": "^0.170.0"
   },
   "build": {
     "appId": "com.nerdsinroom.easygamedeveloper",

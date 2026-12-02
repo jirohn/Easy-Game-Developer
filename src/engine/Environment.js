@@ -35,7 +35,10 @@ function makeIBL() {
   return { scene, uniforms, gens: new WeakMap(), rt: null, key: '', last: 0, dirty: true };
 }
 const _t1 = new THREE.Color(), _t2 = new THREE.Color();
-const colorKey = (c) => `${(c.r * 64) | 0},${(c.g * 64) | 0},${(c.b * 64) | 0}`;
+const _sunOff = new THREE.Vector3(), _camPos = new THREE.Vector3(), _camDir = new THREE.Vector3();
+const _shTarget = new THREE.Vector3(), _shPos = new THREE.Vector3();
+const _shM4 = new THREE.Matrix4(), _shInv = new THREE.Matrix4();
+const colorKey = (c) => `${(c.r * 32) | 0},${(c.g * 32) | 0},${(c.b * 32) | 0}`;
 
 export const DAY_DEFAULTS = { time: 13, dayCycle: false, dayMinutes: 12, sunrise: 6.5, sunset: 20 };
 
@@ -97,8 +100,9 @@ export function setupEnvironment(scene, world, parent = scene) {
     // el sol (y de noche la luna) va de este (+x) a oeste (-x)
     const az = isDay ? u * Math.PI : nu * Math.PI;
     const e = Math.max(0.12, Math.abs(elev));
-    sun.position.set(Math.cos(az) * ext * 1.4, ext * 1.5 * e + ext * 0.15, ext * 0.45);
-    sun.target.position.set(0, 0, 0);
+    _sunOff.set(Math.cos(az) * ext * 1.4, ext * 1.5 * e + ext * 0.15, ext * 0.45);
+    env._sunOff = _sunOff.clone();
+    sun.position.copy(sun.target.position).add(_sunOff);
     const dim = 1 - clouds * 0.62 - rain * 0.18;
     if (dayK > 0.02) {
       sun.color.copy(SUN_DAY).lerp(SUN_LOW, lowK);
@@ -135,7 +139,7 @@ export function setupEnvironment(scene, world, parent = scene) {
     U.sunPower.value = dayK * (1 - clouds * 0.85) * (1 - rain * 0.5);
     // la intensidad del entorno sigue al día; la luz hemisférica baja para no iluminar dos veces
     env.iblIntensity = (0.18 + 0.82 * dayK) * (1 - clouds * 0.25) * (base.ambient ?? 1);
-    const key = colorKey(U.top.value) + colorKey(U.horizon.value) + colorKey(U.ground.value) + colorKey(U.sunColor.value) + ((U.sunPower.value * 20) | 0) + ':' + U.sunDir.value.toArray().map((v) => (v * 30) | 0).join(',');
+    const key = colorKey(U.top.value) + colorKey(U.horizon.value) + colorKey(U.ground.value) + colorKey(U.sunColor.value) + ((U.sunPower.value * 10) | 0) + ':' + ((U.sunDir.value.x * 12) | 0) + ',' + ((U.sunDir.value.y * 12) | 0) + ',' + ((U.sunDir.value.z * 12) | 0);
     if (key !== ibl.key) { ibl.key = key; ibl.dirty = true; }
     if (env.fogLocked) return;
     starMat.opacity = Math.max(0, env.nightK * 1.1 - 0.1) * (1 - clouds * 0.9 - rain * 0.25);
@@ -166,22 +170,56 @@ export function setupEnvironment(scene, world, parent = scene) {
     setTime(env._ownTime);
   };
 
-  // Antes de dibujar la escena: aplica (o rehace) la IBL con el renderer que la está dibujando
+  // Antes de dibujar la escena: ajusta el frustum de sombras nítidas alrededor de la cámara y aplica la IBL
   const prevBefore = scene.onBeforeRender;
   scene.onBeforeRender = function (renderer, sc, cam, target) {
     prevBefore?.call(this, renderer, sc, cam, target);
-    const on = getGraphics().ibl !== false && !env.fogLocked;
+    const gfx = getGraphics();
+    // Sombras centradas cerca de la cámara y alineadas al téxel para máxima nitidez sin parpadeos
+    if (sun.castShadow && cam && base && env._sunOff) {
+      cam.getWorldPosition(_camPos);
+      cam.getWorldDirection(_camDir);
+      const ext = base.ext || 32;
+      const zoomSpan = _camPos.y > 32 ? Math.min(ext * 1.15, _camPos.y * 1.35) : 34;
+      const span = Math.min(ext * 1.15, Math.max(28, zoomSpan * Math.max(0.75, Math.min(1.4, gfx.drawDistance || 1))));
+      const look = Math.min(span * 0.45, Math.max(8, _camPos.y * 0.6));
+      _shTarget.set(
+        THREE.MathUtils.clamp(_camPos.x + _camDir.x * look, -ext, ext),
+        0,
+        THREE.MathUtils.clamp(_camPos.z + _camDir.z * look, -ext, ext)
+      );
+      const mapRes = sun.shadow.mapSize.x || 2048;
+      const texel = (span * 2) / mapRes;
+      _shPos.copy(_shTarget).add(env._sunOff);
+      _shM4.lookAt(_shPos, _shTarget, sun.up);
+      _shInv.copy(_shM4).invert();
+      _shTarget.applyMatrix4(_shM4);
+      _shTarget.x = Math.round(_shTarget.x / texel) * texel;
+      _shTarget.y = Math.round(_shTarget.y / texel) * texel;
+      _shTarget.applyMatrix4(_shInv);
+      sun.target.position.copy(_shTarget);
+      sun.position.copy(_shTarget).add(env._sunOff);
+      sun.target.updateMatrixWorld();
+      sun.updateMatrixWorld();
+      const scCam = sun.shadow.camera;
+      if (Math.abs(scCam.right - span) > 0.5) {
+        scCam.left = -span; scCam.right = span; scCam.top = span; scCam.bottom = -span;
+        scCam.updateProjectionMatrix();
+      }
+    }
+    const on = gfx.ibl !== false && !env.fogLocked;
     if (!on) {
       if (scene.environment === ibl.rt?.texture) scene.environment = null;
       hemi.intensity = env._hemiBase ?? hemi.intensity;
       return;
     }
     const now = performance.now();
-    if ((ibl.dirty || !ibl.rt) && now - ibl.last > 250 && !ibl.busy) {
+    const interval = (env.cycle ?? env.world?.dayCycle) ? 900 : 250;
+    if ((ibl.dirty || !ibl.rt) && now - ibl.last > interval && !ibl.busy) {
       ibl.busy = true;
       try {
         let gen = ibl.gens.get(renderer);
-        if (!gen) { gen = new THREE.PMREMGenerator(renderer); ibl.gens.set(renderer, gen); }
+        if (!gen) { gen = new THREE.PMREMGenerator(renderer); ibl.gens.set(renderer, gen); env._lastGen = gen; }
         const old = ibl.rt;
         ibl.rt = gen.fromScene(ibl.scene, 0, 0.1, 100, { size: 128 });
         old?.dispose();
@@ -200,7 +238,11 @@ export function setupEnvironment(scene, world, parent = scene) {
   env.setTime = (h) => { env._ownTime = h; setTime(h); };
   env.applyWeather = () => { if (base && !env.fogLocked) setTime(env.time); };
   env.update = update;
-  env.dispose = () => { ibl.rt?.dispose(); ibl.rt = null; if (scene.onBeforeRender && prevBefore !== undefined) scene.onBeforeRender = prevBefore; };
+  env.dispose = () => {
+    ibl.rt?.dispose(); ibl.rt = null;
+    env._lastGen?.dispose?.(); env._lastGen = null;
+    if (scene.onBeforeRender && prevBefore !== undefined) scene.onBeforeRender = prevBefore;
+  };
   apply(world);
   return env;
 }

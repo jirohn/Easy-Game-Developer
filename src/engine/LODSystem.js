@@ -113,7 +113,7 @@ export function buildLods(g) {
   return out;
 }
 
-const _s = new THREE.Sphere();
+const _s = new THREE.Sphere(), _cam = new THREE.Vector3();
 
 export class LODManager {
   constructor() {
@@ -163,7 +163,7 @@ export class LODManager {
     if (!ready) return;
     this._work();
     const k = 1 / Math.tan((camera.fov * Math.PI) / 360);
-    const cam = camera.getWorldPosition(new THREE.Vector3());
+    const cam = camera.getWorldPosition(_cam);
     let saved = 0, n = 0;
     for (const m of this.meshes) {
       if (!m.parent || m.userData.egdBatched) { this._set(m, 0); if (!m.parent) this.meshes.delete(m); continue; }

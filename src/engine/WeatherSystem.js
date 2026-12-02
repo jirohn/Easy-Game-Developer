@@ -308,6 +308,8 @@ export class WeatherSystem {
     this._rainPending = null;
     this._rainHandle = null;
     this._dom = null;
+    this._dirty = true;
+    this._styleCache = { rainKey: '', rain: null, snowKey: '', snow: null };
     this._initDom();
     this._apply();
   }
@@ -343,7 +345,14 @@ export class WeatherSystem {
     const list = this.rainTypes();
     const type = [...list, ...RAIN_TYPES].find((t) => t.id === this.state.rainType) || list[0] || RAIN_TYPES[0];
     const preset = RAIN_MATERIAL_PRESETS[type.material] || RAIN_MATERIAL_PRESETS.agua;
-    return {
+    const tMap = this._styleTex('map', type.texture);
+    const tNorm = this._styleTex('normal', type.normalMap);
+    const tEmit = this._styleTex('emissive', type.emissiveMap);
+    const p = type.puddle;
+    const cKey = `${type.id}|${type.drops}|${type.size}|${type.dropSize}|${type.stretched}|${type.stretch}|${type.fallSpeed}|${type.color}|${type.emissive}|${type.emissiveIntensity}|${type.roughness}|${type.metalness}|${type.normalScale}|${type.opacity}|${type.material}|${tMap?.uuid || ''}|${tNorm?.uuid || ''}|${tEmit?.uuid || ''}|${p?.wave}|${p?.waveSpeed}|${p?.tint}|${p?.dry}|${p?.spread}|${p?.viscosity}`;
+    if (this._styleCache.rainKey === cKey && this._styleCache.rain) return this._styleCache.rain;
+    this._styleCache.rainKey = cKey;
+    return (this._styleCache.rain = {
       id: type.id, drops: Math.max(0, Number(type.drops) || 0),
       size: clamp(Number(type.size) || 1, 0.2, 4),
       dropSize: Math.max(0, Number(type.dropSize) || 0),
@@ -358,12 +367,12 @@ export class WeatherSystem {
       normalScale: clamp(Number(type.normalScale ?? preset.normalScale) || 0, 0, 3),
       opacity: clamp(Number(type.opacity ?? preset.opacity) || 0, 0, 1),
       material: dropMaterialId(type.material),
-      texture: this._styleTex('map', type.texture),
-      normalTexture: this._styleTex('normal', type.normalMap),
-      emissiveTexture: this._styleTex('emissive', type.emissiveMap),
+      texture: tMap,
+      normalTexture: tNorm,
+      emissiveTexture: tEmit,
       // Cada tipo lleva su propio charco: viaja con cada gota hasta el suelo.
       puddle: migratePuddle(type.puddle, legacyPuddle(this.game.project?.world?.weather)),
-    };
+    });
   }
 
   snowTypes() { return this.game.project?.world?.snowTypes || defaultSnowTypes(); }
@@ -378,9 +387,12 @@ export class WeatherSystem {
   _snowStyle() {
     const list = this.snowTypes();
     const type = [...list, ...SNOW_TYPES].find((t) => t.id === this.state.snowType || t.name === this.state.snowType) || list[0] || SNOW_TYPES[0];
-    // Un único sitio para cada opción: el tipo de copo elegido. Clima solo decide
-    // cuánto nieva (state.snow) y qué tipo se usa (state.snowType).
-    return {
+    const tSnow = this._styleTex('snow', type.texture);
+    const p = type.puddle;
+    const cKey = `${type.id}|${type.drops}|${type.flakeSize}|${type.fallSpeed}|${type.color}|${type.opacity}|${type.build}|${type.spread}|${type.melt}|${type.height}|${tSnow?.uuid || ''}|${p?.wave}|${p?.waveSpeed}|${p?.tint}|${p?.dry}|${p?.spread}|${p?.viscosity}`;
+    if (this._styleCache.snowKey === cKey && this._styleCache.snow) return this._styleCache.snow;
+    this._styleCache.snowKey = cKey;
+    return (this._styleCache.snow = {
       id: type.id,
       drops: Math.max(0, num(type.drops, 1)),
       size: clamp(num(type.flakeSize, 0.014), 0.002, 0.12),
@@ -388,14 +400,14 @@ export class WeatherSystem {
       color: new THREE.Color(type.color || '#f7fbff'),
       opacity: clamp(num(type.opacity, 0.92), 0, 1),
       material: 0,
-      texture: this._styleTex('snow', type.texture),
+      texture: tSnow,
       build: clamp(num(type.build, 1), 0, 5),
       spread: clamp(num(type.spread, 1), 0, 5),
       melt: clamp(num(type.melt, 1), 0, 5),
       height: clamp(num(type.height, 0.16), 0.02, 0.4),
       // El charco que deja este tipo al derretirse (solo cuando deja de nevar).
       puddle: migratePuddle(type.puddle, legacyPuddle(this.game.project?.world?.weather)),
-    };
+    });
   }
 
   level(name) {
@@ -447,7 +459,7 @@ export class WeatherSystem {
     const before = JSON.stringify(type.puddle || {});
     type.puddle = migratePuddle({ ...(type.puddle || {}), ...patch }, legacyPuddle(this.game.project?.world?.weather));
     if (JSON.stringify(type.puddle) !== before) {
-      this._puddleKey = ''; this._snowPuddleKey = '';
+      this._puddleKey = ''; this._snowPuddleKey = ''; this._dirty = true;
       this.game.commit?.(isSnow ? 'Tipo de nieve' : 'Tipo de lluvia');
       this._emit('type', { kind: field, id: type.id, puddle: { ...type.puddle } });
     }
@@ -470,7 +482,7 @@ export class WeatherSystem {
       if (k === 'puddle' || k === 'id') continue;
       type[isSnow ? (SNOW_TYPE_ALIASES[String(k).toLowerCase()] || k) : k] = v;
     }
-    this._puddleKey = ''; this._snowPuddleKey = ''; this._snowKey = '';
+    this._puddleKey = ''; this._snowPuddleKey = ''; this._snowKey = ''; this._dirty = true;
     this.game.commit?.(isSnow ? 'Tipo de nieve' : 'Tipo de lluvia');
     this._apply();
     return key;
@@ -539,6 +551,7 @@ export class WeatherSystem {
   update(dt) {
     dt = clamp(+dt || 0, 0, 0.1);
     this._t += dt;
+    let needApply = this._dirty || this.flash > 0 || this._lastFlash > 0;
     if (this.duration > 0) {
       this.elapsed = Math.min(this.duration, this.elapsed + dt);
       const u = this.elapsed / this.duration;
@@ -548,8 +561,16 @@ export class WeatherSystem {
         this.state[f] = typeof this.target[f] === 'string' ? this.target[f] : this.from[f] + (this.target[f] - this.from[f]) * k;
       }
       if (u >= 1) this.duration = 0;
+      needApply = true;
     }
-    this._apply();
+    if (needApply) {
+      this._dirty = false;
+      this._apply();
+    } else if (this.state.wind > 0.001) {
+      this._extraWind();
+      this.game.terrain?.water?.splashes?.wind?.set(this._extra.x * 0.05, this._extra.z * 0.05);
+      if (GRASS_UNIFORMS.wind) GRASS_UNIFORMS.wind.value.set(this._extra.x * 0.035, this._extra.z * 0.035);
+    }
 
     const rain = this.state.rain;
     if (rain > 0.01) {
@@ -589,8 +610,12 @@ export class WeatherSystem {
     } else this._snowAcc = 0;
 
     this._updateLightning(dt);
+    if (this.flash > 0 || this._lastFlash > 0) { this._lastFlash = this.flash; this._apply(); }
     this._updateAudio();
-    if (this._dom) this._dom.style.opacity = String(clamp(this.flash * 0.62, 0, 0.75));
+    if (this._dom) {
+      const op = clamp(this.flash * 0.62, 0, 0.75);
+      if (op !== this._domOp) { this._domOp = op; this._dom.style.opacity = String(op); }
+    }
   }
 
   // Viento total (el del mundo + el del clima) para pelo, ropa y zonas dinámicas.
@@ -614,30 +639,27 @@ export class WeatherSystem {
     if (S) {
       S.rain = s.rain;
       S.puddleK = s.puddles ?? 1;
-      S.rainStyle = this._rainStyle();
-      // El charco por defecto es el del tipo de lluvia activo; cada gota lleva
-      // además su propia configuración para que coexistan lluvias distintas.
-      const pc = S.rainStyle.puddle;
-      const key = JSON.stringify(pc);
+      const rs = (S.rainStyle = this._rainStyle());
+      const pc = rs.puddle;
+      const key = `${rs.id}|${pc.wave}|${pc.waveSpeed}|${pc.tint}|${pc.dry}|${pc.spread}|${pc.viscosity}`;
       if (key !== this._puddleKey) { this._puddleKey = key; S.setPuddleCfg?.(pc); }
       S.snow = s.snow;
-      S.snowStyle = this._snowStyle();
-      // Acumulación, expansión, deshielo y altura del manto viven en el tipo
-      // de copo activo (igual que el charco), no en la capa global del clima.
-      const sc = { build: S.snowStyle.build, spread: S.snowStyle.spread, melt: S.snowStyle.melt, height: S.snowStyle.height };
-      const skey = JSON.stringify(sc);
-      if (skey !== this._snowKey) { this._snowKey = skey; S.setSnowCfg?.(sc); }
-      const spKey = JSON.stringify(S.snowStyle.puddle);
-      if (spKey !== this._snowPuddleKey) { this._snowPuddleKey = spKey; S.setSnowPuddleCfg?.(S.snowStyle.puddle); }
+      const ss = (S.snowStyle = this._snowStyle());
+      const skey = `${ss.id}|${ss.build}|${ss.spread}|${ss.melt}|${ss.height}`;
+      if (skey !== this._snowKey) { this._snowKey = skey; S.setSnowCfg?.({ build: ss.build, spread: ss.spread, melt: ss.melt, height: ss.height }); }
+      const sp = ss.puddle;
+      const spKey = `${ss.id}|${sp.wave}|${sp.waveSpeed}|${sp.tint}|${sp.dry}|${sp.spread}|${sp.viscosity}`;
+      if (spKey !== this._snowPuddleKey) { this._snowPuddleKey = spKey; S.setSnowPuddleCfg?.(sp); }
       this._extraWind();
       S.wind?.set(this._extra.x * 0.05, this._extra.z * 0.05);
     }
     const env = this.game.env;
     if (!env) return;
     const ew = (env.weather ??= {});
+    const changed = ew.rain !== s.rain || ew.snow !== s.snow || ew.clouds !== s.clouds || ew.sun !== s.sun || ew.wind !== s.wind || ew.haze !== s.haze || ew.flash !== this.flash;
     ew.rain = s.rain; ew.snow = s.snow; ew.clouds = s.clouds; ew.sun = s.sun;
     ew.wind = s.wind; ew.haze = s.haze; ew.flash = this.flash;
-    if (!env.fogLocked) env.setTime(env.time);
+    if (changed && !env.fogLocked) env.setTime(env.time);
     if (GRASS_UNIFORMS.wind) {
       GRASS_UNIFORMS.wind.value.set(this._extra.x * 0.035, this._extra.z * 0.035);
     }

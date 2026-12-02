@@ -7,6 +7,8 @@ import { MarineLife } from './MarineLife.js';
 
 const STEP = 0.5;                 // HEIGHT_STEP del terreno
 export const SURFACE_OFFSET = 0.15; // la superficie queda un poco por debajo del nivel de la casilla
+const _wm4 = new THREE.Matrix4(), _wquat = new THREE.Quaternion(), _wsc = new THREE.Vector3(), _wpos = new THREE.Vector3();
+const _wdir = new THREE.Vector3(), _wSky = new THREE.Color(), _wWhite = new THREE.Color('#ffffff');
 
 export const WATER_DEFAULTS = {
   shallow: '#3fc6d4',   // color en la orilla
@@ -1768,8 +1770,9 @@ export class Splashes {
   // Expansión suave y deshielo: difusión limitada por fotograma, sin saltos.
   // Solo se derrite cuando ha dejado de nevar y ese agua es la del tipo de nieve.
   _updateSnow(dt) {
-    const cfg = this.snowCfg;
     const snowing = (this.snow || 0) > 0.01;
+    if (!snowing && !this._snowAny && !this.dents.length && !this._snowAttrOn) return;
+    const cfg = this.snowCfg;
     const spread = Math.max(0, cfg.spread ?? 1), melt = Math.max(0, cfg.melt ?? 1);
     const build = Math.max(0, cfg.build ?? 1);
     const src = this.snowField, dst = this.snowTmp, n = this.snowN, n1 = n + 1, c = this.snowCell;
@@ -1829,7 +1832,7 @@ export class Splashes {
     }
     for (const d of this.dents) d.age += dt;
     if (this.dents.length) this.dents = this.dents.filter((d) => d.age < d.life);
-    const da = this.dentAttr, dm = new THREE.Matrix4(), quat = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
+    const da = this.dentAttr, dm = _wm4, quat = _wquat.identity(), sc = _wsc, pos = _wpos;
     let di = 0;
     for (const d of this.dents) {
       if (di >= this.dentMax) break;
@@ -1955,6 +1958,7 @@ export class Splashes {
   _updateWet(dt) {
     const rain = this.rain || 0, pk = this.puddleK ?? 1;
     const raining = rain > 0.01 && pk > 0.01;
+    if (!this._wetAny && !raining && !this.marks.length && !this.puddles.length && !this.ripples.length && !this._hadSpots) return;
     const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     // las manchas se van apagando lentamente
     for (const mk of this.marks) mk.age += dt;
@@ -2007,16 +2011,20 @@ export class Splashes {
     this.puddleMesh.visible = any;
 
     // semillas: siguen en su sitio; desaparecen solo cuando allí ya no queda agua
-    this.puddles = this.puddles.filter((p) => {
-      const here = this.puddleAt(p.x, p.z);
-      if (!here) return false;
-      p.depth = here.depth;
-      p.r = Math.max(0.2, Math.sqrt(here.depth) * 1.4);
-      return true;
-    });
+    if (this.puddles.length) {
+      this.puddles = this.puddles.filter((p) => {
+        const here = this.puddleAt(p.x, p.z);
+        if (!here) return false;
+        p.depth = here.depth;
+        p.r = Math.max(0.2, Math.sqrt(here.depth) * 1.4);
+        return true;
+      });
+    }
 
-    for (const rp of this.ripples) rp.t += dt * rp.speed;
-    this.ripples = this.ripples.filter(rp => rp.t < rp.life);
+    if (this.ripples.length) {
+      for (const rp of this.ripples) rp.t += dt * rp.speed;
+      this.ripples = this.ripples.filter(rp => rp.t < rp.life);
+    }
     const rip = this.puddleU.uRip.value, ripCfg = this.puddleU.uRipCfg.value;
     for (let i = 0; i < 8; i++) {
       const rp = this.ripples[i], v = rip[i];
@@ -2038,7 +2046,7 @@ export class Splashes {
       aArr[idx] = v < 0.01 ? 0 : smooth(0.08, 0.25, ratio) * smooth(0.01, 0.08, v);
     }
 
-    const m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
+    const m4 = _wm4, quat = _wquat.identity(), sc = _wsc, pos = _wpos;
     const sa = this.soilAttr;
     let si = 0;
     const setSoil = (x, y, z, r, fill, seed, fade) => {
@@ -2165,7 +2173,7 @@ export class Splashes {
     this._rebaseSnow(cx, cz);
     const P = getGraphics().particles ?? 1;
     // coronas y columnas
-    for (const it of [...this.items]) {
+    if (this.items.length) for (const it of [...this.items]) {
       it.t += dt;
       const u = it.t / it.T;
       const cu = it.crown.material.uniforms;
@@ -2905,8 +2913,8 @@ export class WaterLayer {
     lu.uHot.value.set(L.hot); lu.uMid.value.set(L.mid); lu.uCrustCol.value.set(L.crust);
     lu.uFlowSpd.value = L.flowSpeed;
     lu.uBubbles.value = L.bubbles;
-    const sky = new THREE.Color(this.world.sky || '#8ec5ff');
-    u.uSky.value.copy(sky).multiplyScalar(0.9); u.uHorizon.value.copy(sky).lerp(new THREE.Color('#ffffff'), 0.45);
+    const sky = _wSky.set(this.world.sky || '#8ec5ff');
+    u.uSky.value.copy(sky).multiplyScalar(0.9); u.uHorizon.value.copy(sky).lerp(_wWhite, 0.45);
   }
 
   build() {
@@ -3211,7 +3219,7 @@ export class WaterLayer {
     if (!this._sun || !this._sun.parent) { this._sun = null; this.terrain.group.parent?.traverse((o) => { if (!this._sun && o.isDirectionalLight) this._sun = o; }); }
     if (this._sun) { this.uniforms.uSunDir.value.copy(this._sun.position).sub(this._sun.target.position).normalize(); this.uniforms.uSunColor.value.copy(this._sun.color).multiplyScalar(Math.min(1.4, this._sun.intensity / 2.2)); }
     // la ventana de ondas sigue al punto que mira la cámara
-    const dir = new THREE.Vector3();
+    const dir = _wdir;
     camera.getWorldDirection(dir);
     const y0 = (this.meshes[0] ? this.meshes[0].userData.level * STEP : 0) + this.tide;
     let d = dir.y < -0.05 ? (camera.position.y - y0) / -dir.y : 20;

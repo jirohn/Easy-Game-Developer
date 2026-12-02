@@ -4,6 +4,7 @@ import { BUILTIN_SOUNDS } from '../engine/AudioSystem.js';
 import { AssetStore } from '../engine/AssetStore.js';
 import { uid } from '../engine/utils.js';
 import { el, section, row, button, select, slider, text, textarea, color, check, num, clear, hint, listItem, help, searchSelect } from '../ui/ui.js';
+import { inspectorTabs } from '../ui/InspectorTabs.js';
 import { withBadge } from '../ui/Loading.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -15,6 +16,8 @@ export class UIEditor {
     this.screenId = null;
     this.selId = null;
     this.view = 'screen';      // 'screen' | 'app'
+    this.rightTab = 'props';
+    this.appTab = 'app';
     this.urls = new Map();     // assetId -> objectURL
   }
 
@@ -78,7 +81,7 @@ export class UIEditor {
 
   renderLeft() {
     const L = clear(this.app.left);
-    const list = section('🖼️ Pantallas', help("**️ Pantallas**\nSección de configuración: ️ Pantallas.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-pantallas.gif"));
+    const list = section({ title: '🖼️ Pantallas', collapsible: true, open: true, key: 'ui:screens', badge: this.ui.screens.length }, help("**️ Pantallas**\nSección de configuración: ️ Pantallas.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-pantallas.gif"));
     for (const s of this.ui.screens) {
       list.append(listItem(s.name, {
         icon: { main: '🏠', pause: '⏸', win: '🏆', lose: '💀', hud: '❤', custom: '🗔' }[s.role] || '🗔',
@@ -98,10 +101,10 @@ export class UIEditor {
     L.append(list);
     L.append(section('🎮 Aplicación', help("**Aplicación**\nSección de configuración: Aplicación.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-aplicacion.gif"),
       listItem('Icono y pantalla de carga', { icon: '🚀', active: this.view === 'app', onClick: () => { this.view = 'app'; this.renderPanels(); } })));
-    const hud = section('HUD integrado (durante el juego)', help("**HUD integrado (durante el juego)**\nSección de configuración: HUD integrado (durante el juego).\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-hud-integrado-durante-el-juego.gif"));
+    const hud = section({ title: 'HUD integrado (durante el juego)', collapsible: true, open: true, key: 'ui:hud' }, help("**HUD integrado (durante el juego)**\nSección de configuración: HUD integrado (durante el juego).\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-hud-integrado-durante-el-juego.gif"));
     for (const [k, label] of Object.entries(HUD_PARTS)) hud.append(check(this.ui.hud[k] !== false, (v) => { this.ui.hud[k] = v; this.app.commit('HUD'); }, label));
     L.append(hud);
-    L.append(section('Desde los micro-códigos', help("**Desde los micro-códigos**\nSección de configuración: Desde los micro-códigos.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-desde-los-micro-codigos.gif"),
+    L.append(section({ title: 'Desde los micro-códigos', collapsible: true, open: false, key: 'ui:api' }, help("**Desde los micro-códigos**\nSección de configuración: Desde los micro-códigos.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-desde-los-micro-codigos.gif"),
       el('pre', { class: 'api-doc', style: { whiteSpace: 'pre-wrap', margin: 0 } },
         "api.ui.show('Tienda')\napi.ui.hide('Tienda')\napi.ui.setText('HUD', 'Puntos', 'Puntos: ' + n)\napi.ui.onClick('Tienda', 'Comprar', () => { … })\napi.hud.hide('crosshair')\napi.pause()")));
   }
@@ -176,41 +179,56 @@ export class UIEditor {
     const up = (label, full = false) => { this.app.commit(label); full ? this.renderPanels() : this.renderCenter(); };
 
     if (e) {
-      const sec = section(`${UI_TYPES[e.type]}: ${e.name}`, help(`**${UI_TYPES[e.type]}: ${e.name}**\nSección de configuración: ${UI_TYPES[e.type]}: ${e.name}.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.`, "assets/hints/ui-ui-types-e-type-e-name.gif"));
-      sec.append(row('Nombre', text(e.name, (v) => { e.name = v; up('Renombrar', true); })));
-      sec.append(row('Tipo', select(UI_TYPES, e.type, (v) => { e.type = v; up('Tipo', true); })));
-      if (e.type !== 'panel' && e.type !== 'image') sec.append(row('Texto', textarea(e.text, (v) => { e.text = v; up('Texto'); }, { rows: 2 })));
-      sec.append(row('Posición X/Y %', num(e.x, (v) => { e.x = v; up('Mover'); }, { step: 0.5 }), num(e.y, (v) => { e.y = v; up('Mover'); }, { step: 0.5 })));
-      sec.append(row('Ancho/Alto %', num(e.w, (v) => { e.w = v; up('Tamaño'); }, { step: 0.5, min: 1 }), num(e.h, (v) => { e.h = v; up('Tamaño'); }, { step: 0.5, min: 1 })));
-      if (e.type !== 'panel' && e.type !== 'image') {
-        sec.append(row('Letra', slider(e.fontSize, (v, d) => { e.fontSize = round1(v); if (d) up('Letra'); else this.renderCenter(); }, { min: 1, max: 15, step: 0.1 })));
-        sec.append(check(e.bold, (v) => { e.bold = v; up('Negrita'); }, 'Negrita'));
-        sec.append(row('Alinear', select({ left: 'Izquierda', center: 'Centro', right: 'Derecha' }, e.align, (v) => { e.align = v; up('Alinear'); })));
-        sec.append(row('Color texto', color(e.color, (v) => { e.color = v; up('Color'); })));
+      const hasAction = e.type === 'button' || e.type === 'bar' || e.type === 'text';
+      if (hasAction) {
+        const tabs = [
+          { id: 'props', icon: '⚙️', label: 'Propiedades' },
+          { id: 'action', icon: '⚡', label: e.type === 'button' ? 'Al pulsar' : 'Valor', badge: e.type === 'button' ? (e.action && e.action !== 'none' ? 1 : 0) : (e.bind ? 1 : 0) },
+        ];
+        if (!tabs.some((t) => t.id === this.rightTab)) this.rightTab = 'props';
+        R.append(inspectorTabs(tabs, this.rightTab, (id) => { this.rightTab = id; this.renderRight(); }));
+      } else {
+        this.rightTab = 'props';
       }
-      sec.append(row('Fondo', color((e.bg || '#000000').slice(0, 7), (v) => { e.bg = v; up('Color'); }), button('Sin fondo', () => { e.bg = ''; up('Color'); }, 'small')));
-      if (e.type === 'bar') sec.append(row('Relleno', color(e.fill, (v) => { e.fill = v; up('Color'); })));
-      sec.append(row('Esquinas', slider(e.radius, (v, d) => { e.radius = round1(v); if (d) up('Esquinas'); else this.renderCenter(); }, { min: 0, max: 10, step: 0.1 })));
-      sec.append(row('Opacidad', slider(e.opacity ?? 1, (v, d) => { e.opacity = v; if (d) up('Opacidad'); }, { min: 0, max: 1, step: 0.05 })));
-      if (e.type === 'image') sec.append(row('Imagen', button(e.image ? 'Cambiar imagen' : 'Elegir imagen', () => this.pickImage((id) => { e.image = id; up('Imagen'); }), 'small')));
-      sec.append(check(e.visible !== false, (v) => { e.visible = v; up('Visible'); }, 'Visible al abrir la pantalla'));
-      R.append(sec);
-      if (e.type === 'button') {
-        const act = section('Al pulsar', help("**Al pulsar**\nSección de configuración: Al pulsar.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-al-pulsar.gif"));
-        act.append(row('Acción', select(UI_ACTIONS, e.action, (v) => { e.action = v; up('Acción', true); })));
-        if (['open', 'popup'].includes(e.action)) act.append(row('Pantalla', select([['', '—'], ...screens], e.target, (v) => { e.target = v; up('Destino'); })));
-        if (e.action === 'sound') act.append(row('Sonido', searchSelect(sounds('sfx'), e.target || '', (v) => { e.target = v; up('Destino'); })));
-        if (e.action === 'music') act.append(row('Música', searchSelect(sounds('music'), e.target || '', (v) => { e.target = v; up('Destino'); })));
-        if (e.action === 'message') act.append(row('Mensaje', text(e.target, (v) => { e.target = v; up('Destino'); }, { placeholder: 'comprar' })), hint("En un micro-código: function onMessage(self, msg) { if (msg === 'comprar') { … } }"));
-        act.append(hint(`También desde un micro-código: api.ui.onClick('${s.name}', '${e.name}', () => { … })`));
-        R.append(act);
-      }
-      if (e.type === 'bar' || e.type === 'text') {
-        const b = section('Mostrar un valor', help("**Mostrar un valor**\nSección de configuración: Mostrar un valor.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-mostrar-un-valor.gif"));
-        b.append(row('Valor', select(UI_BINDS, e.bind || '', (v) => { e.bind = v; up('Valor', true); })));
-        if (e.bind === 'counter' || e.bind === 'var') b.append(row('Nombre', text(e.bindKey, (v) => { e.bindKey = v; up('Valor'); }, { placeholder: e.bind === 'counter' ? 'Monedas' : 'puntos' })));
-        if (e.type === 'bar' && e.bind && e.bind !== 'health') b.append(row('Máximo', num(e.max ?? 100, (v) => { e.max = v; up('Máximo'); }, { step: 1, min: 1 })));
-        R.append(b);
+
+      if (this.rightTab === 'props' || !hasAction) {
+        const sec = section(`${UI_TYPES[e.type]}: ${e.name}`, help(`**${UI_TYPES[e.type]}: ${e.name}**\nSección de configuración: ${UI_TYPES[e.type]}: ${e.name}.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.`, "assets/hints/ui-ui-types-e-type-e-name.gif"));
+        sec.append(row('Nombre', text(e.name, (v) => { e.name = v; up('Renombrar', true); })));
+        sec.append(row('Tipo', select(UI_TYPES, e.type, (v) => { e.type = v; up('Tipo', true); })));
+        if (e.type !== 'panel' && e.type !== 'image') sec.append(row('Texto', textarea(e.text, (v) => { e.text = v; up('Texto'); }, { rows: 2 })));
+        sec.append(row('Posición X/Y %', num(e.x, (v) => { e.x = v; up('Mover'); }, { step: 0.5 }), num(e.y, (v) => { e.y = v; up('Mover'); }, { step: 0.5 })));
+        sec.append(row('Ancho/Alto %', num(e.w, (v) => { e.w = v; up('Tamaño'); }, { step: 0.5, min: 1 }), num(e.h, (v) => { e.h = v; up('Tamaño'); }, { step: 0.5, min: 1 })));
+        if (e.type !== 'panel' && e.type !== 'image') {
+          sec.append(row('Letra', slider(e.fontSize, (v, d) => { e.fontSize = round1(v); if (d) up('Letra'); else this.renderCenter(); }, { min: 1, max: 15, step: 0.1 })));
+          sec.append(check(e.bold, (v) => { e.bold = v; up('Negrita'); }, 'Negrita'));
+          sec.append(row('Alinear', select({ left: 'Izquierda', center: 'Centro', right: 'Derecha' }, e.align, (v) => { e.align = v; up('Alinear'); })));
+          sec.append(row('Color texto', color(e.color, (v) => { e.color = v; up('Color'); })));
+        }
+        sec.append(row('Fondo', color((e.bg || '#000000').slice(0, 7), (v) => { e.bg = v; up('Color'); }), button('Sin fondo', () => { e.bg = ''; up('Color'); }, 'small')));
+        if (e.type === 'bar') sec.append(row('Relleno', color(e.fill, (v) => { e.fill = v; up('Color'); })));
+        sec.append(row('Esquinas', slider(e.radius, (v, d) => { e.radius = round1(v); if (d) up('Esquinas'); else this.renderCenter(); }, { min: 0, max: 10, step: 0.1 })));
+        sec.append(row('Opacidad', slider(e.opacity ?? 1, (v, d) => { e.opacity = v; if (d) up('Opacidad'); }, { min: 0, max: 1, step: 0.05 })));
+        if (e.type === 'image') sec.append(row('Imagen', button(e.image ? 'Cambiar imagen' : 'Elegir imagen', () => this.pickImage((id) => { e.image = id; up('Imagen'); }), 'small')));
+        sec.append(check(e.visible !== false, (v) => { e.visible = v; up('Visible'); }, 'Visible al abrir la pantalla'));
+        R.append(sec);
+      } else {
+        if (e.type === 'button') {
+          const act = section('Al pulsar', help("**Al pulsar**\nSección de configuración: Al pulsar.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-al-pulsar.gif"));
+          act.append(row('Acción', select(UI_ACTIONS, e.action, (v) => { e.action = v; up('Acción', true); })));
+          if (['open', 'popup'].includes(e.action)) act.append(row('Pantalla', select([['', '—'], ...screens], e.target, (v) => { e.target = v; up('Destino'); })));
+          if (e.action === 'sound') act.append(row('Sonido', searchSelect(sounds('sfx'), e.target || '', (v) => { e.target = v; up('Destino'); })));
+          if (e.action === 'music') act.append(row('Música', searchSelect(sounds('music'), e.target || '', (v) => { e.target = v; up('Destino'); })));
+          if (e.action === 'message') act.append(row('Mensaje', text(e.target, (v) => { e.target = v; up('Destino'); }, { placeholder: 'comprar' })), hint("En un micro-código: function onMessage(self, msg) { if (msg === 'comprar') { … } }"));
+          act.append(hint(`También desde un micro-código: api.ui.onClick('${s.name}', '${e.name}', () => { … })`));
+          R.append(act);
+        }
+        if (e.type === 'bar' || e.type === 'text') {
+          const b = section('Mostrar un valor', help("**Mostrar un valor**\nSección de configuración: Mostrar un valor.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-mostrar-un-valor.gif"));
+          b.append(row('Valor', select(UI_BINDS, e.bind || '', (v) => { e.bind = v; up('Valor', true); })));
+          if (e.bind === 'counter' || e.bind === 'var') b.append(row('Nombre', text(e.bindKey, (v) => { e.bindKey = v; up('Valor'); }, { placeholder: e.bind === 'counter' ? 'Monedas' : 'puntos' })));
+          if (e.type === 'bar' && e.bind && e.bind !== 'health') b.append(row('Máximo', num(e.max ?? 100, (v) => { e.max = v; up('Máximo'); }, { step: 1, min: 1 })));
+          R.append(b);
+        }
       }
       R.append(el('div', { class: 'btn-row' },
         button('⧉ Duplicar', () => { const c = { ...structuredClone(e), id: uid('uie'), name: e.name + ' 2', y: clamp(e.y + 4, 0, 100) }; s.elements.push(c); this.selId = c.id; up('Duplicar', true); }, 'small'),
@@ -266,15 +284,24 @@ export class UIEditor {
   renderAppSettings(R) {
     const a = this.appCfg, sp = a.splash;
     const up = (label) => { this.app.commit(label); this.renderCenter(); };
-    R.append(section('Juego', help("**Juego**\nSección de configuración: Juego.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-juego.gif"),
-      row('Título', text(a.title, (v) => { a.title = v; up('Título'); })),
-      hint('Nombre de la ventana y de la app en Android.')));
-    R.append(section('Icono', help("**Icono**\nSección de configuración: Icono.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-icono.gif"),
-      row('Imagen', button(a.icon ? 'Cambiar' : 'Subir imagen', () => this.pickImage((id) => { a.icon = id; up('Icono'); }), 'small'), a.icon ? button('Quitar', () => { a.icon = null; up('Icono'); }, 'small') : null),
-      row('Fondo', color(a.iconBg, (v) => { a.iconBg = v; up('Icono'); })),
-      row('Emoji/letras', text(a.iconText ?? '', (v) => { a.iconText = v; up('Icono'); }, { placeholder: '🏝️ o EGD' })),
-      hint('Sin imagen, el icono se genera con el fondo y el emoji o las iniciales del juego. Mejor una imagen cuadrada de 512×512 o más. Se usa en Windows (.exe) y Android.')));
-    R.append(section('Pantalla de carga (splash)', help("**Pantalla de carga (splash)**\nSección de configuración: Pantalla de carga (splash).\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-pantalla-de-carga-splash.gif"),
+    R.append(inspectorTabs([
+      { id: 'app', icon: '📱', label: 'Juego e Icono' },
+      { id: 'splash', icon: '🚀', label: 'Carga y Acción' },
+    ], this.appTab, (id) => { this.appTab = id; this.renderRight(); }));
+
+    if (this.appTab === 'app') {
+      R.append(section('Juego', help("**Juego**\nSección de configuración: Juego.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-juego.gif"),
+        row('Título', text(a.title, (v) => { a.title = v; up('Título'); })),
+        hint('Nombre de la ventana y de la app en Android.')));
+      R.append(section('Icono', help("**Icono**\nSección de configuración: Icono.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-icono.gif"),
+        row('Imagen', button(a.icon ? 'Cambiar' : 'Subir imagen', () => this.pickImage((id) => { a.icon = id; up('Icono'); }), 'small'), a.icon ? button('Quitar', () => { a.icon = null; up('Icono'); }, 'small') : null),
+        row('Fondo', color(a.iconBg, (v) => { a.iconBg = v; up('Icono'); })),
+        row('Emoji/letras', text(a.iconText ?? '', (v) => { a.iconText = v; up('Icono'); }, { placeholder: '🏝️ o EGD' })),
+        hint('Recomendado: imagen cuadrada de 512×512 o más para Windows y Android.')));
+      return;
+    }
+
+    R.append(section({ title: 'Pantalla de carga (splash)', collapsible: true, open: true, key: 'ui:splash' }, help("**Pantalla de carga (splash)**\nSección de configuración: Pantalla de carga (splash).\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-pantalla-de-carga-splash.gif"),
       check(sp.enabled !== false, (v) => { sp.enabled = v; up('Splash'); }, 'Mostrar pantalla de carga'),
       row('Fondo', color(sp.bg, (v) => { sp.bg = v; up('Splash'); })),
       row('Imagen de fondo', button(sp.bgImage ? 'Cambiar' : 'Elegir', () => this.pickImage((id) => { sp.bgImage = id; up('Splash'); }), 'small'), sp.bgImage ? button('Quitar', () => { sp.bgImage = null; up('Splash'); }, 'small') : null),
@@ -292,15 +319,14 @@ export class UIEditor {
         t.addEventListener('change', () => { sp.tips = t.value; up('Splash'); });
         return t;
       })()),
-      hint('La pantalla de carga se queda hasta que el juego está listo de verdad: personajes y modelos cargados, mundo construido y gráficos preparados en la tarjeta gráfica. Sale también al reiniciar o volver al menú.'),
-      hint('Viene activada por defecto: mientras se carga, se preparan también las gotas, los charcos, las ondas y el mojado, para que el juego no se congele al entrar en contacto con el agua por primera vez. Desactívala solo si quieres arrancar sin espera. En Android también se usa como pantalla de arranque.')));
-    // indicador de acción (rombo de las puertas de los vehículos)
+      hint('Permanece activa hasta precalentar shaders, mundo y modelos para evitar tirones iniciales.')));
+
     a.action ??= { shape: 'diamond', color: '#ffffff', textColor: '#ffffff', size: 14, key: 'E', showKey: true, text: 'Entrar', image: null };
     const ac = a.action;
     const prev = el('div', { class: 'action-preview' },
       el('div', { style: { color: ac.textColor, fontSize: ac.size + 'px', fontWeight: 700, marginBottom: '7px' } }, `${ac.text} (Copiloto)`),
       ac.shape === 'none' ? null : el('div', { class: 'dia ' + (ac.image ? 'img' : ac.shape), style: { color: ac.color, ...(ac.image && this.urls.get(ac.image) ? { backgroundImage: `url(${this.urls.get(ac.image)})` } : {}) } }, el('span', {}, ac.showKey && !ac.image ? ac.key : '')));
-    R.append(section('🔷 Indicador de acción', help("**Indicador de acción**\nSección de configuración: Indicador de acción.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-indicador-de-accion.gif"),
+    R.append(section({ title: '🔷 Indicador de acción', collapsible: true, open: true, key: 'ui:action' }, help("**Indicador de acción**\nSección de configuración: Indicador de acción.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/ui-indicador-de-accion.gif"),
       prev,
       row('Forma', select({ diamond: 'Rombo', circle: 'Círculo', square: 'Cuadrado', none: 'Solo texto' }, ac.shape, (v) => { ac.shape = v; up('Indicador'); this.renderRight(); })),
       row('Texto', text(ac.text, (v) => { ac.text = v; up('Indicador'); this.renderRight(); })),
@@ -310,7 +336,7 @@ export class UIEditor {
       row('Tecla', text(ac.key, (v) => { ac.key = v.slice(0, 3); up('Indicador'); this.renderRight(); })),
       check(ac.showKey, (v) => { ac.showKey = v; up('Indicador'); this.renderRight(); }, 'Mostrar la tecla dentro del icono'),
       row('Imagen propia', button(ac.image ? 'Cambiar' : 'Subir imagen', () => this.pickImage((id) => { ac.image = id; up('Indicador'); this.renderRight(); }), 'small'), ac.image ? button('Quitar', () => { ac.image = null; up('Indicador'); this.renderRight(); }, 'small') : null),
-      hint('Aparece en la puerta de cada asiento de los vehículos al acercarte (como en GTA): «Entrar (Conductor)», «Entrar (Copiloto)»… El nombre del asiento se pone en 🚗 Vehículos.')));
+      hint('Aparece junto a la puerta de cada asiento al acercarte en juego.')));
   }
 
   onKey(e) {

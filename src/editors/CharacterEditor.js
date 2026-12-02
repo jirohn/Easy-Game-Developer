@@ -13,6 +13,7 @@ import { aiGenerateCharacter } from '../engine/AIGenerators.js';
 import { openAIDialog } from '../ui/AIDialog.js';
 import { clone, round, uid, disposeObject } from '../engine/utils.js';
 import { el, section, row, button, num, text, color, check, select, slider, listItem, clear, hint, help } from '../ui/ui.js';
+import { inspectorTabs } from '../ui/InspectorTabs.js';
 
 export class CharacterEditor {
   constructor(app) {
@@ -148,7 +149,7 @@ export class CharacterEditor {
         extra: P.player.characterId === c.id ? el('span', { class: 'tag star' }, '★ Jugador') : null,
       }));
     }
-    L.append(section('Personajes', help("**Personajes**\nLista de personajes del proyecto.\n\n**Qué puedes hacer**\n- Crear, seleccionar y gestionar personajes.\n- Generar personajes con IA.\n- Elegir qué personaje editar.\n\n**Consejo**\nDefine primero el personaje jugador y luego NPCs o personajes secundarios.", "assets/hints/char-list.gif"), list, button('✨ Generar personaje con IA', () => openAIDialog({
+    L.append(section({ title: 'Personajes', collapsible: true, open: true, key: 'char:list', badge: P.characters.length }, help("**Personajes**\nLista de personajes del proyecto.\n\n**Qué puedes hacer**\n- Crear, seleccionar y gestionar personajes.\n- Generar personajes con IA.\n- Elegir qué personaje editar.\n\n**Consejo**\nDefine primero el personaje jugador y luego NPCs o personajes secundarios.", "assets/hints/char-list.gif"), list, button('✨ Generar personaje con IA', () => openAIDialog({
       title: 'Generar personaje',
       placeholder: 'Describe el personaje: aspecto, ropa, colores…',
       examples: ['Un pirata canario con sombrero negro y camisa roja', 'Un caballero alto con casco plateado y capa azul', 'Un duende verde pequeño con cuernos'],
@@ -167,7 +168,7 @@ export class CharacterEditor {
 
     const ch = this.char;
     if (!ch) return;
-    L.append(section('Jugador', help("**Jugador**\nConfiguración del personaje jugador.\n\n**Qué puedes hacer**\n- Elegir qué personaje será el jugador principal.\n- Ajustar opciones relacionadas con el control del jugador.\n\n**Consejo**\nPrueba el personaje jugador en modo juego para verificar escala, animaciones y controles.", "assets/hints/char-player.gif"),
+    L.append(section({ title: 'Jugador', collapsible: true, open: true, key: 'char:player' }, help("**Jugador**\nConfiguración del personaje jugador.\n\n**Qué puedes hacer**\n- Elegir qué personaje será el jugador principal.\n- Ajustar opciones relacionadas con el control del jugador.\n\n**Consejo**\nPrueba el personaje jugador en modo juego para verificar escala, animaciones y controles.", "assets/hints/char-player.gif"),
       button(P.player.characterId === ch.id ? '★ Es el personaje del jugador' : 'Usar como jugador', () => { P.player.characterId = ch.id; this.app.commit('Personaje del jugador'); this.renderLeft(); }, P.player.characterId === ch.id ? 'active block' : 'block'),
       row('Vida máx.', num(P.player.maxHealth, (v) => { P.player.maxHealth = Math.max(1, v); this.app.commit('Vida'); }, { step: 10, min: 1 })),
       row('Velocidad andando (m/s)', num(P.player.speed ?? 5, (v) => { P.player.speed = v; this.app.commit('Velocidad'); }, { step: 0.5, min: 0.5 })),
@@ -180,14 +181,14 @@ export class CharacterEditor {
 
     const B = (P.player.building ??= { enabled: true, requireMaterials: true, cost: 10, harvest: true, startMaterials: { Madera: 40, Piedra: 0, Metal: 0 } });
     const cb = (label) => this.app.commit(label);
-    L.append(section('🔨 Construir en el juego (sandbox)', help("**Construir en el juego (sandbox)**\nOpciones de construcción/sandbox durante el juego.\n\n**Para qué sirve**\n- Permitir construir o colocar elementos en tiempo de juego según configuración.\n\n**Consejo**\nActívalo solo si tu gameplay necesita construcción en partida.", "assets/hints/char-sandbox.gif"),
+    L.append(section({ title: '🔨 Construir en el juego (sandbox)', collapsible: true, open: false, key: 'char:sandbox' }, help("**Construir en el juego (sandbox)**\nOpciones de construcción/sandbox durante el juego.\n\n**Para qué sirve**\n- Permitir construir o colocar elementos en tiempo de juego según configuración.\n\n**Consejo**\nActívalo solo si tu gameplay necesita construcción en partida.", "assets/hints/char-sandbox.gif"),
       row('', check(B.enabled, (v) => { B.enabled = v; cb('Construcción'); }, 'El jugador puede construir (Z X C V)')),
       row('', check(B.harvest, (v) => { B.harvest = v; cb('Recolección'); }, 'El pico recoge materiales')),
       row('', check(B.requireMaterials, (v) => { B.requireMaterials = v; cb('Materiales'); }, 'Construir gasta materiales')),
       row('Coste/pieza', num(B.cost, (v) => { B.cost = Math.max(0, Math.round(v)); cb('Coste'); }, { step: 1, min: 0 })),
       ...['Madera', 'Piedra', 'Metal'].map((m) => row(m + ' inicial', num(B.startMaterials?.[m] || 0, (v) => { (B.startMaterials ??= {})[m] = Math.max(0, Math.round(v)); cb('Material inicial'); }, { step: 10, min: 0 })))));
 
-    L.append(section('Vista previa', help("**Vista previa**\nVista previa del personaje seleccionado.\n\n**Qué puedes hacer**\n- Ver el personaje en 3D.\n- Comprobar proporciones, materiales y animación actual.\n\n**Consejo**\nRota la vista y prueba varias animaciones para detectar problemas de rigging o escala.", "assets/hints/char-preview.gif"),
+    L.append(section({ title: 'Vista previa', collapsible: true, open: false, key: 'char:preview' }, help("**Vista previa**\nVista previa del personaje seleccionado.\n\n**Qué puedes hacer**\n- Ver el personaje en 3D.\n- Comprobar proporciones, materiales y animación actual.\n\n**Consejo**\nRota la vista y prueba varias animaciones para detectar problemas de rigging o escala.", "assets/hints/char-preview.gif"),
       row('Objeto en mano', select([['', '— Ninguno —'], ...P.items.map((i) => [i.id, i.name])], this.heldItemId, (v) => { this.heldItemId = v; this.rebuildModel(); }))));
   }
 
@@ -212,9 +213,10 @@ export class CharacterEditor {
     const R = clear(this.app.right);
     const ch = this.char;
     if (!ch) return;
-    R.append(el('div', { class: 'tabs-mini' },
-      button('🎨 Apariencia', () => { this.tab = 'look'; this.updateHelper(); this.renderPanels(); }, this.tab === 'look' ? 'active' : ''),
-      button('🎬 Animaciones', () => { this.tab = 'anim'; this.updateHelper(); this.renderPanels(); }, this.tab === 'anim' ? 'active' : '')));
+    R.append(inspectorTabs([
+      { id: 'look', icon: '🎨', label: 'Apariencia' },
+      { id: 'anim', icon: '🎬', label: 'Animaciones', badge: ch.modelId ? 0 : ch.animations.length },
+    ], this.tab, (id) => { this.tab = id; this.updateHelper(); this.renderPanels(); }));
     if (this.tab === 'look') this.renderLook(R, ch); else this.renderAnim(R, ch);
   }
 
@@ -226,23 +228,23 @@ export class CharacterEditor {
     }));
     if (ch.modelId) {
       R.append(section('Identidad', help("**Identidad**\nDatos básicos del personaje.\n\n**Qué puedes hacer**\n- Cambiar el nombre del personaje.\n- Identificarlo fácilmente en el proyecto.\n\n**Consejo**\nUsa nombres descriptivos (Jugador, Guardia, Comerciante) para encontrarlos rápido.", "assets/hints/char-identity.gif"), row('Nombre', text(ch.name, (v) => { ch.name = v; this.app.commit('Renombrar personaje'); this.renderLeft(); })), typeRow,
-        hint('Este personaje usa un modelo 3D importado. La altura, las animaciones y el agarre de la mano se ajustan en la pestaña 📦 Modelos.'),
+        hint('Usa un modelo 3D importado (altura y agarre en 📦 Modelos).'),
         button('Abrir en 📦 Modelos', async () => { await this.app.switchTab('models'); this.app.editors.models.selectedId = ch.modelId; this.app.editors.models.refresh(); }, 'block')));
       return;
     }
-    if (models.length) R.append(section('Modelo', help("**Modelo**\nSección de configuración: Modelo.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/character-modelo.gif"), typeRow, hint('Elige un modelo FBX/GLB/GLTF importado (por ejemplo de Mixamo) o deja el personaje procedural.')));
+    if (models.length) R.append(section('Modelo', help("**Modelo**\nSección de configuración: Modelo.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/character-modelo.gif"), typeRow));
     const p = ch.params;
     const set = (k) => (v, done = true) => { p[k] = v; this.rebuildModel(); if (done) this.app.commit('Apariencia'); };
     const sl = (label, k, min, max, step = 0.05) => row(label, slider(p[k], set(k), { min, max, step }));
     R.append(
       section('Identidad', help("**Identidad**\nSección de configuración: Identidad.\n\n**Qué puedes hacer aquí**\n- Ajustar los parámetros y opciones disponibles en esta sección.\n- Los cambios se aplican al elemento o sistema seleccionado.\n\n**Consejo**\nSi no estás seguro de un ajuste, prueba con valores pequeños y observa el resultado en la vista 3D o en el juego.", "assets/hints/character-identidad.gif"), row('Nombre', text(ch.name, (v) => { ch.name = v; this.app.commit('Renombrar personaje'); this.renderLeft(); }))),
-      section('Cuerpo', help("**Cuerpo**\nAjustes físicos/proporciones del cuerpo del personaje.\n\n**Qué puedes hacer**\n- Modificar parámetros corporales según opciones disponibles.\n- Adaptar la silueta del personaje.\n\n**Consejo**\nMantén proporciones coherentes con el mundo y los objetos interactuables.", "assets/hints/char-body.gif"),
+      section({ title: 'Cuerpo', collapsible: true, open: true, key: 'char:body' }, help("**Cuerpo**\nAjustes físicos/proporciones del cuerpo del personaje.\n\n**Qué puedes hacer**\n- Modificar parámetros corporales según opciones disponibles.\n- Adaptar la silueta del personaje.\n\n**Consejo**\nMantén proporciones coherentes con el mundo y los objetos interactuables.", "assets/hints/char-body.gif"),
         sl('Altura (m)', 'height', 0.8, 3, 0.05), sl('Anchura', 'bodyWidth', 0.6, 1.8), sl('Cabeza', 'headSize', 0.6, 1.8),
         sl('Brazos', 'armLength', 0.6, 1.5), sl('Piernas', 'legLength', 0.6, 1.5),
         row('Forma cabeza', select({ box: 'Cúbica', sphere: 'Redonda' }, p.headShape, set('headShape'))),
         row('Pelo / casco', select({ none: 'Nada', short: 'Pelo corto', long: 'Pelo largo', helmet: 'Casco', hat: 'Sombrero', horns: 'Cuernos' }, p.hairStyle, set('hairStyle'))),
         row('Accesorio', select({ none: 'Ninguno', cape: 'Capa', backpack: 'Mochila' }, p.accessory, set('accessory')))),
-      section('Colores', help("**Colores**\nPersonalización de colores del personaje.\n\n**Qué puedes hacer**\n- Cambiar colores de piel, ropa o partes según el modelo.\n- Diferenciar personajes visualmente.\n\n**Consejo**\nUsa paletas consistentes para que los personajes encajen con el estilo del juego.", "assets/hints/char-colors.gif"),
+      section({ title: 'Colores', collapsible: true, open: true, key: 'char:colors' }, help("**Colores**\nPersonalización de colores del personaje.\n\n**Qué puedes hacer**\n- Cambiar colores de piel, ropa o partes según el modelo.\n- Diferenciar personajes visualmente.\n\n**Consejo**\nUsa paletas consistentes para que los personajes encajen con el estilo del juego.", "assets/hints/char-colors.gif"),
         ...[['Piel', 'skin'], ['Pelo', 'hair'], ['Camiseta', 'shirt'], ['Pantalón', 'pants'], ['Zapatos', 'shoes'], ['Ojos', 'eyes'], ['Extra', 'extra']]
           .map(([l, k]) => row(l, color(p[k], set(k))))),
       button('Restablecer apariencia', () => { ch.params = { ...DEFAULT_CHAR_PARAMS }; this.app.commit('Restablecer'); this.rebuildModel(); this.renderRight(); }, 'block'));
@@ -277,7 +279,7 @@ export class CharacterEditor {
       hint('Nombres que usa el juego: idle, walk, run, jump, attack, use, hit.')));
     if (!clip) return;
 
-    R.append(section('Propiedades del clip', help("**Propiedades del clip**\nAjustes del clip de animación seleccionado.\n\n**Qué puedes hacer**\n- Modificar propiedades como velocidad, loop u opciones disponibles.\n- Adaptar el clip al comportamiento deseado en juego.\n\n**Consejo**\nUsa loop en animaciones cíclicas (idle, walk) y sin loop en acciones puntuales (salto, ataque).", "assets/hints/char-clip-props.gif"),
+    R.append(section({ title: 'Propiedades del clip', collapsible: true, open: false, key: 'char:clipProps' }, help("**Propiedades del clip**\nAjustes del clip de animación seleccionado.\n\n**Qué puedes hacer**\n- Modificar propiedades como velocidad, loop u opciones disponibles.\n- Adaptar el clip al comportamiento deseado en juego.\n\n**Consejo**\nUsa loop en animaciones cíclicas (idle, walk) y sin loop en acciones puntuales (salto, ataque).", "assets/hints/char-clip-props.gif"),
       row('Nombre', text(clip.name, (v) => { if (!v || ch.animations.some((a) => a !== clip && a.name === v)) return; clip.name = v; this.clipName = v; this.app.commit('Renombrar animación'); this.rebuildModel(); this.renderRight(); })),
       row('Duración (s)', num(clip.duration, (v) => { clip.duration = Math.max(0.05, v); this.app.commit('Duración'); this.renderRight(); }, { step: 0.05, min: 0.05 })),
       row('', check(clip.loop !== false, (v) => { clip.loop = v; this.app.commit('Bucle'); }, 'Repetir en bucle'))));

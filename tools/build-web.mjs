@@ -6,7 +6,6 @@ import path from 'node:path';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const out = path.join(root, 'www');
-fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
 await build({
@@ -29,8 +28,11 @@ const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf
 html = html.replace(/(id="app-version">)v[^<]*</, `$1v${version}<`);
 fs.writeFileSync(path.join(out, 'index.html'), html);
 fs.copyFileSync(path.join(root, 'src', 'styles.css'), path.join(out, 'styles.css'));
-fs.cpSync(path.join(root, 'src', 'assets'), path.join(out, 'assets'), { recursive: true });
+fs.cpSync(path.join(root, 'src', 'assets'), path.join(out, 'assets'), { recursive: true, force: true });
 // decodificadores de modelos comprimidos (Draco y KTX2/Basis): se cargan aparte, no van dentro de app.js
 const libs = path.join(root, 'node_modules', 'three', 'examples', 'jsm', 'libs');
-for (const d of ['draco', 'basis']) fs.cpSync(path.join(libs, d), path.join(out, 'libs', d), { recursive: true });
+for (const d of ['draco', 'basis']) {
+  const dest = path.join(out, 'libs', d);
+  if (!fs.existsSync(dest)) fs.cpSync(path.join(libs, d), dest, { recursive: true });
+}
 console.log('Versión web lista en', out);

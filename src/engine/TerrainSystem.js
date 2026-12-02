@@ -254,15 +254,16 @@ function hex3(c) { const k = new THREE.Color(c); return [k.r, k.g, k.b]; }
 // Desenfoque gaussiano separable sobre una rejilla V×V (ignora celdas NaN)
 function blurGrid(src, V, R, channels = 1) {
   if (R < 1) return src;
-  const sigma = R / 2, w = [];
-  for (let k = -R; k <= R; k++) w.push(Math.exp(-(k * k) / (2 * sigma * sigma)));
+  const sigma = R / 2, w = new Float32Array(2 * R + 1);
+  for (let k = -R; k <= R; k++) w[k + R] = Math.exp(-(k * k) / (2 * sigma * sigma));
+  const acc = new Float32Array(channels);
   const pass = (inp, horiz) => {
     const out = new Float32Array(inp.length);
     for (let j = 0; j < V; j++) {
       for (let i = 0; i < V; i++) {
         const o = (j * V + i) * channels;
         if (isNaN(inp[o])) { for (let c = 0; c < channels; c++) out[o + c] = NaN; continue; }
-        const acc = new Array(channels).fill(0);
+        acc.fill(0);
         let ws = 0;
         for (let k = -R; k <= R; k++) {
           const ii = horiz ? i + k : i, jj = horiz ? j : j + k;
@@ -399,10 +400,13 @@ export class Terrain {
   rebuildWater() {
     this.water ??= new WaterLayer(this);
     if (!this.water.group.parent) this.group.add(this.water.group);
-    const before = [...(this.water.lavaTiles || [])].join();
+    const before = this.water.lavaTiles ? new Set(this.water.lavaTiles) : null;
     try { this.water.build(); } catch (e) { console.warn('Agua', e); }
+    const after = this.water.lavaTiles;
+    let changed = (!before && !!after?.size) || (!!before && (!after || before.size !== after.size));
+    if (!changed && before && after) for (const k of before) if (!after.has(k)) { changed = true; break; }
     // sin hierba bajo las coladas de lava
-    if ([...(this.water.lavaTiles || [])].join() !== before) this.grass?.rebuild();
+    if (changed) this.grass?.rebuild();
   }
 
   rebuildPaths() { this.paths.rebuild(); this.grass.rebuild(); }

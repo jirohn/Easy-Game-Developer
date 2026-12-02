@@ -19,6 +19,7 @@ import { openAIDialog } from '../ui/AIDialog.js';
 import { clamp, round, disposeObject, uid } from '../engine/utils.js';
 import { wettable, updateSnow, clearSnow } from '../engine/Wetness.js';
 import { el, section, row, button, num, select, check, slider, color, clear, hint, text, vec3, help } from '../ui/ui.js';
+import { inspectorTabs } from '../ui/InspectorTabs.js';
 import { withBadge } from '../ui/Loading.js';
 
 const TOOLS = {
@@ -100,6 +101,8 @@ export class WorldEditor {
     this.snapMarker.renderOrder = 11;
     this.snapMarker.visible = false;
     this.scene.add(this.snapMarker);
+    this.rightTab = 'terrain';
+    this.waterTab = 'water';
   }
 
   get path() { return (this.world.paths || []).find((p) => p.id === this.pathId) || null; }
@@ -1057,13 +1060,12 @@ export class WorldEditor {
         }, 'small')) : null,
         row('', check(this.waterAuto, (v) => { this.waterAuto = v; this.renderLeft(); }, 'Altura automática (la del suelo donde haces clic)')),
         row('', check(waterSettings(this.world).autoWalls, (v) => { this.world.water = { ...(this.world.water || {}), autoWalls: v }; this.app.commit('Bordes automáticos'); }, 'Crear bordes para retener el agua')),
-        hint({ paint: 'Pinta agua: el fondo baja a la profundidad elegida. Si alrededor el terreno es más bajo que el agua, se levantan bordes para que no se salga.',
-          fill: 'Rellena como un cubo: inunda la zona cerrada donde haces clic (nivel automático = una altura por encima del suelo pulsado).',
-          remove: 'Quita el agua (el fondo se queda como está).',
-          pick: 'Haz clic en un agua para copiar su nivel y profundidad.',
-          depth: 'Pasa el pincel por un agua que ya existe para cambiar su profundidad (la de arriba). La superficie se queda donde está; solo baja o sube el fondo.',
-          flow: 'Arrastra sobre el agua en la dirección en la que quieres que corra (ríos, canales, corrientes del mar). Velocidad 0 = agua quieta. Las flechas muestran la corriente. Sin pintar, los ríos corren solos hacia sus cascadas.' }[this.waterMode]),
-        hint('Cascadas: pinta agua a distinta altura en casillas vecinas y el agua caerá de la alta a la baja con espuma en la base. Pasa el ratón por el agua para ver las ondas.')));
+        hint({ paint: 'Pinta agua o lava y ajusta la profundidad. Pasa el ratón para ver ondas.',
+          fill: 'Inunda la zona cerrada donde haces clic.',
+          remove: 'Quita el fluido sin cambiar el fondo.',
+          pick: 'Haz clic en un fluido para copiar su nivel y profundidad.',
+          depth: 'Cambia la profundidad manteniendo fija la superficie.',
+          flow: 'Arrastra sobre el agua en la dirección de la corriente (ríos/canales).' }[this.waterMode])));
       L.append(section('Pincel', help("**Pincel**\nControla el tamaño del pincel de la herramienta activa.\n\n**Cómo usarlo**\n- Ajusta el tamaño para pintar áreas grandes o detalles pequeños.\n- El pincel afecta a la herramienta actual (terreno, hierba, agua, etc.).\n\n**Consejo**\nUsa pinceles grandes para bloquear formas y pequeños para detalles finos.", "assets/hints/world-brush.gif"), row('Tamaño', slider(this.brush, (v) => { this.brush = v; }, { min: 1, max: 9, step: 2 }))));
       return;
     }
@@ -1178,345 +1180,351 @@ export class WorldEditor {
     const isTerrain = ['paint', 'raise', 'lower', 'flatten', 'ramp', 'block', 'erase'].includes(t);
     const isWater = t === 'water';
     const isGrass = t === 'grass';
-    const isProp = t === 'prop' || t === 'unprop';
-    const isPath = t === 'path';
     const isCave = t === 'cave';
     const showGlobal = isTerrain;
+    const isBasic = document.body.classList.contains('ui-basic');
     const commitEnv = (done) => { this.env.apply(w); if (done) this.app.commit('Entorno'); };
-    R.append(section('✨ Generar mapa con IA', help("**Generar mapa con IA**\nCrea o modifica un mapa usando generación asistida por IA.\n\n**Cómo usarlo**\n- Escribe una descripción del mapa que quieres.\n- Lanza la generación y revisa el resultado.\n- Ajusta manualmente después con las herramientas de terreno.\n\n**Consejo**\nPide cosas concretas: tipo de bioma, tamaño, ríos, montañas, zonas planas, etc.", "assets/hints/world-ai.gif"),
-      button('✨ Describir y generar mapa', () => openAIDialog({
-        title: 'Generar mapa',
-        intro: 'Describe el mundo que quieres. La IA diseña el terreno, ríos, lagos, edificios modulares, caminos, puentes, vegetación, personajes y objetivos. Reemplaza el mapa actual (puedes deshacer).',
-        placeholder: 'Ej.: un archipiélago tropical con un faro, un pueblo pesquero, piratas y un tesoro en la isla del volcán',
-        examples: [
-          'Pueblo medieval en un valle con río, puente de piedra, castillo con murallas y bandidos en el bosque',
-          'Isla volcánica canaria con playas negras, pinos, ermita y un lago en el cráter',
-          'Mapa battle royale de 96 m con colinas, casas rompibles repartidas y varias torres de vigilancia',
-          'Desierto con oasis, ruinas de piedra y escorpiones (enemigos)',
-          'Montaña nevada con cabaña de madera, lago helado y un yeti',
-        ],
-        run: async (prompt) => { const msg = await aiGenerateMap(this.project, prompt); this.app.commit('Mapa generado con IA'); this.refresh(); this.renderPanels(); return msg; },
-      }), 'primary block'),
-      hint('Funciona con Claude o con una IA local (Ollama). Configúrala en ⚙ Configurar IA.')));
 
-    R.append(section('🗺️ Mapa', help("**Mapa**\nConfiguración general del mapa/mundo.\n\n**Qué puedes editar**\n- Parámetros globales del mapa.\n- Ajustes base que afectan a la escena del mundo.\n\n**Consejo**\nConfigura primero los parámetros generales del mapa antes de entrar en detalles finos de terreno.", "assets/hints/world-map.gif"),
-      row('Nombre', text(w.name || 'Mapa principal', (v) => { w.name = v; this.app.commit('Nombre del mapa'); })),
-      row('Tamaño', select([[16, '16 × 16'], [24, '24 × 24'], [32, '32 × 32'], [48, '48 × 48'], [64, '64 × 64'], [96, '96 × 96']], w.size, (v) => {
-        resizeWorld(w, +v); this.app.commit('Tamaño del mapa'); this.refresh(); this.renderRight();
-      })),
-      row('Casilla', select([[1, '1 m'], [2, '2 m'], [3, '3 m'], [4, '4 m']], w.tileSize, (v) => {
-        w.tileSize = +v; this.app.commit('Tamaño de casilla'); this.refresh();
-      })),
-      hint(`${w.size * w.size} casillas · ${w.size * w.tileSize} m de lado`),
-      el('div', { class: 'btn-row' },
-        button('💾 Guardar mapa (.json)', () => this.app.saveMap()),
-        button('📂 Cargar mapa (.json)', () => this.app.loadMap())),
-      hint('Los mapas se guardan como JSON (terreno + objetos colocados). Al guardar el proyecto también se escriben en la carpeta maps/.')));
+    const makeMapNodes = () => [
+      section('✨ Generar mapa con IA', help("**Generar mapa con IA**\nCrea o modifica un mapa usando generación asistida por IA.\n\n**Cómo usarlo**\n- Escribe una descripción del mapa que quieres.\n- Lanza la generación y revisa el resultado.\n- Ajusta manualmente después con las herramientas de terreno.\n\n**Consejo**\nPide cosas concretas: tipo de bioma, tamaño, ríos, montañas, zonas planas, etc.", "assets/hints/world-ai.gif"),
+        button('✨ Describir y generar mapa', () => openAIDialog({
+          title: 'Generar mapa',
+          intro: 'Describe el mundo que quieres. La IA diseña el terreno, ríos, lagos, edificios modulares, caminos, puentes, vegetación, personajes y objetivos. Reemplaza el mapa actual (puedes deshacer).',
+          placeholder: 'Ej.: un archipiélago tropical con un faro, un pueblo pesquero, piratas y un tesoro en la isla del volcán',
+          examples: [
+            'Pueblo medieval en un valle con río, puente de piedra, castillo con murallas y bandidos en el bosque',
+            'Isla volcánica canaria con playas negras, pinos, ermita y un lago en el cráter',
+            'Mapa battle royale de 96 m con colinas, casas rompibles repartidas y varias torres de vigilancia',
+            'Desierto con oasis, ruinas de piedra y escorpiones (enemigos)',
+            'Montaña nevada con cabaña de madera, lago helado y un yeti',
+          ],
+          run: async (prompt) => { const msg = await aiGenerateMap(this.project, prompt); this.app.commit('Mapa generado con IA'); this.refresh(); this.renderPanels(); return msg; },
+        }), 'primary block'),
+        hint('Usa tu IA configurada en ⚙ Configurar IA.')),
+      section('🗺️ Mapa', help("**Mapa**\nConfiguración general del mapa/mundo.\n\n**Qué puedes editar**\n- Parámetros globales del mapa.\n- Ajustes base que afectan a la escena del mundo.\n\n**Consejo**\nConfigura primero los parámetros generales del mapa antes de entrar en detalles finos de terreno.", "assets/hints/world-map.gif"),
+        row('Nombre', text(w.name || 'Mapa principal', (v) => { w.name = v; this.app.commit('Nombre del mapa'); })),
+        row('Tamaño', select([[16, '16 × 16'], [24, '24 × 24'], [32, '32 × 32'], [48, '48 × 48'], [64, '64 × 64'], [96, '96 × 96']], w.size, (v) => {
+          resizeWorld(w, +v); this.app.commit('Tamaño del mapa'); this.refresh(); this.renderRight();
+        })),
+        row('Casilla', select([[1, '1 m'], [2, '2 m'], [3, '3 m'], [4, '4 m']], w.tileSize, (v) => {
+          w.tileSize = +v; this.app.commit('Tamaño de casilla'); this.refresh();
+        })),
+        hint(`${w.size * w.size} casillas · ${w.size * w.tileSize} m de lado`),
+        el('div', { class: 'btn-row' },
+          button('💾 Guardar mapa (.json)', () => this.app.saveMap()),
+          button('📂 Cargar mapa (.json)', () => this.app.loadMap()))),
+    ];
 
-    const restyle = (done) => { if (done) { this.app.commit('Estilo del terreno'); this.refresh(); } };
-    if (isTerrain || isGrass || isCave) R.append(section('Estilo del terreno', help("**Estilo del terreno**\nDefine el aspecto visual general del terreno.\n\n**Qué puedes hacer**\n- Elegir preset/estilo de terreno.\n- Cambiar la apariencia base (colores, materiales, look general).\n\n**Consejo**\nElige el estilo antes de pintar muchos detalles para mantener coherencia visual.", "assets/hints/world-terrain-style.gif"),
-      row('Estilo', select({ smooth: 'Suave (bordes redondeados)', blocks: 'Bloques' }, w.style || 'smooth', (v) => { w.style = v; restyle(true); this.renderRight(); })),
-      w.style !== 'blocks' ? row('Redondeo', slider(w.round ?? 0.8, (v, d) => { w.round = v; restyle(d); }, { min: 0, max: 3, step: 0.1 })) : null,
-      w.style !== 'blocks' ? row('Fundido', slider(w.fade ?? 1.2, (v, d) => { w.fade = v; restyle(d); }, { min: 0, max: 4, step: 0.1 })) : null,
-      hint(w.style !== 'blocks' ? 'Redondeo: suaviza los bordes y escalones (metros). Fundido: mezcla suave entre materiales vecinos.' : 'Estilo clásico de bloques con aristas marcadas.')));
+    if (isWater) {
+      const ws = waterSettings(w);
+      const setW = (k, v, rebuild = false) => { w.water = { ...(w.water || {}), [k]: v }; this.terrain.water?.applySettings(); if (rebuild) { this.app.commit('Agua'); this.terrain.rebuildWater(); } };
+      const doneW = (d) => { if (d) this.app.commit('Agua'); };
+      const species = marineSpecies(ws).map((x) => ({ ...x }));
+      const saveSp = (d = true, rebuild = true) => { w.water = { ...(w.water || {}), species, speciesV: 2 }; if (d) this.app.commit('Vida marina'); if (rebuild) this.rebuildMarine(); };
+      const models = this.project.models || [];
+      const ls = lavaSettings(w);
+      const setL = (k, v, d) => { w.lava = { ...(w.lava || {}), [k]: v }; this.terrain.water?.applySettings(); if (d) this.app.commit('Lava'); };
 
-    const regrass = (done) => { if (done) { this.app.commit('Césped'); this.terrain.rebuildGrass(); } };
-    if (isTerrain || isGrass) R.append(section('🌿 Césped', help("**Césped**\nAjustes globales del césped/hierba en el mundo.\n\n**Qué puedes hacer**\n- Configurar apariencia y comportamiento general del césped.\n- Activar/desactivar o ajustar parámetros visuales.\n\n**Consejo**\nAjusta el césped junto con el estilo del terreno para que el bioma se vea consistente.", "assets/hints/world-grass-settings.gif"),
-      row('', check(w.grassOn !== false, (v) => { w.grassOn = v; regrass(true); }, 'Mostrar césped')),
-      row('Altura', slider(w.grassHeight ?? 0.55, (v, d) => { w.grassHeight = v; regrass(d); }, { min: 0.15, max: 1.6, step: 0.05 })),
-      row('Color base', color(w.grassBase || '#2f7d32', (v, d) => { w.grassBase = v; regrass(d); })),
-      row('Color punta', color(w.grassTip || '#b7e35a', (v, d) => { w.grassTip = v; regrass(d); })),
-      el('div', { class: 'btn-row' },
-        button('Césped en todo el verde', () => { delete w.grass; regrass(true); }, 'small', 'Vuelve al modo automático: hierba en todas las casillas de césped'),
-        button('Quitar toda', () => { ensureGrassString(w); w.grass = '0'.repeat(w.tiles.length); regrass(true); }, 'small danger')),
-      hint('Estilo Zelda: briznas con viento que se apartan al pasar el jugador. Píntalo con la herramienta 🌿 Hierba (H).')));
-
-    const ws = waterSettings(w);
-    const setW = (k, v, rebuild = false) => { w.water = { ...(w.water || {}), [k]: v }; this.terrain.water?.applySettings(); if (rebuild) { this.app.commit('Agua'); this.terrain.rebuildWater(); } };
-    const doneW = (d) => { if (d) this.app.commit('Agua'); };
-    if (isWater) R.append(section('💧 Agua', help("**Agua (configuración)**\nAjustes globales del agua del mundo.\n\n**Qué puedes hacer**\n- Configurar color, nivel, comportamiento y apariencia del agua.\n- Ajustar parámetros visuales y de simulación según opciones disponibles.\n\n**Consejo**\nCombina estos ajustes con la herramienta de pintar agua para dar forma a ríos, lagos y costas.", "assets/hints/world-water-settings.gif"),
-      row('Color orilla', color(ws.shallow, (v, d) => { setW('shallow', v); doneW(d); })),
-      row('Color fondo', color(ws.deep, (v, d) => { setW('deep', v); doneW(d); })),
-      row('Opacidad', slider(ws.opacity, (v, d) => { setW('opacity', v); doneW(d); }, { min: 0, max: 1, step: 0.05 })),
-      row('Claridad (m)', slider(ws.clarity, (v, d) => { setW('clarity', v); doneW(d); }, { min: 0.3, max: 15, step: 0.1 })),
-      row('Olas', slider(ws.waves, (v, d) => { setW('waves', v); doneW(d); }, { min: 0, max: 1.5, step: 0.05 })),
-      row('Velocidad', slider(ws.waveSpeed, (v, d) => { setW('waveSpeed', v); doneW(d); }, { min: 0, max: 3, step: 0.05 })),
-      row('Ondas al tocar', slider(ws.ripples, (v, d) => { setW('ripples', v); doneW(d); }, { min: 0, max: 2, step: 0.05 })),
-      row('Reflejo', slider(ws.reflectStrength, (v, d) => { setW('reflectStrength', v); doneW(d); }, { min: 0, max: 1, step: 0.05 })),
-      row('', check(ws.reflections, (v) => setW('reflections', v, true), 'Reflejos reales (más pesado)')),
-      row('', check(ws.foam, (v) => setW('foam', v), 'Espuma en orillas y ondas')),
-      row('', check(ws.falls, (v) => setW('falls', v, true), 'Cascadas entre niveles')),
-      row('Viento (°)', slider(ws.wind, (v, d) => { setW('wind', v); doneW(d); }, { min: 0, max: 360, step: 5 })),
-      row('', check(ws.autoFlow, (v) => setW('autoFlow', v, true), 'Los ríos corren solos hacia sus cascadas')),
-      row('Corriente (m/s)', slider(ws.flowSpeed, (v, d) => { setW('flowSpeed', v); if (d) { this.app.commit('Agua'); this.terrain.rebuildWater(); } }, { min: 0, max: 3, step: 0.05 })),
-      row('Textura agua', button(ws.texture ? '🖼 ' + (this.project.assets?.[ws.texture]?.name || 'imagen') : 'Por defecto · Subir', () => this.pickImage((id) => { setW('texture', id); this.app.commit('Textura del agua'); this.renderRight(); }), 'small'),
-        ws.texture ? button('✕', () => { setW('texture', null); this.app.commit('Textura del agua'); this.renderRight(); }, 'small', 'Volver a la de por defecto') : null),
-      ws.texture ? row('Tamaño / fuerza', slider(ws.textureScale, (v, d) => { setW('textureScale', v); doneW(d); }, { min: 0.02, max: 1, step: 0.01 }), slider(ws.textureStrength, (v, d) => { setW('textureStrength', v); doneW(d); }, { min: 0, max: 1, step: 0.05 })) : null,
-      row('Textura espuma', button(ws.foamTexture ? '🖼 ' + (this.project.assets?.[ws.foamTexture]?.name || 'imagen') : 'Por defecto · Subir', () => this.pickImage((id) => { setW('foamTexture', id); this.app.commit('Textura de la espuma'); this.renderRight(); }), 'small'),
-        ws.foamTexture ? button('✕', () => { setW('foamTexture', null); this.app.commit('Textura de la espuma'); this.renderRight(); }, 'small', 'Volver a la de por defecto') : null),
-      ws.foamTexture ? row('Tamaño espuma', slider(ws.foamTextureScale, (v, d) => { setW('foamTextureScale', v); doneW(d); }, { min: 0.05, max: 2, step: 0.05 })) : null,
-      el('div', { class: 'btn-row' },
-        button('Agua cristalina', () => { w.water = { ...(w.water || {}), shallow: '#5fe3e0', deep: '#127a9e', opacity: 0.25, clarity: 9, waves: 0.25 }; this.terrain.water?.applySettings(); this.app.commit('Agua'); this.renderRight(); }, 'small'),
-        button('Mar', () => { w.water = { ...(w.water || {}), shallow: '#3fc6d4', deep: '#0b3a66', opacity: 0.55, clarity: 3, waves: 0.6 }; this.terrain.water?.applySettings(); this.app.commit('Agua'); this.renderRight(); }, 'small'),
-        button('Pantano', () => { w.water = { ...(w.water || {}), shallow: '#6f7d3a', deep: '#26301a', opacity: 0.85, clarity: 0.8, waves: 0.08 }; this.terrain.water?.applySettings(); this.app.commit('Agua'); this.renderRight(); }, 'small'),
-        button('Restablecer', () => { const a = w.water?.autoWalls; w.water = { ...WATER_DEFAULTS, autoWalls: a ?? true }; this.terrain.water?.applySettings(); this.app.commit('Agua'); this.renderRight(); }, 'small')),
-      hint('Opacidad 0 = transparente. Claridad = cuántos metros se ve a través del agua. Las ondas reaccionan al ratón, al jugador, a los vehículos y a cualquier objeto según su tamaño.')));
-
-    // vida marina: especies (algas, piedras, caracoles, crustáceos, peces). Todo se puede cambiar.
-    const species = marineSpecies(ws).map((x) => ({ ...x }));
-    const saveSp = (d = true, rebuild = true) => { w.water = { ...(w.water || {}), species, speciesV: 2 }; if (d) this.app.commit('Vida marina'); if (rebuild) this.rebuildMarine(); };
-    const models = this.project.models || [];
-    const spSec = section('🐟 Vida marina', help("**Vida marina**\nConfigura la fauna y elementos marinos del agua.\n\n**Qué puedes hacer**\n- Activar o ajustar especies/vida marina según el entorno.\n- Definir cómo se comporta la vida acuática.\n\n**Consejo**\nUsa vida marina con moderación para dar ambiente sin sobrecargar la escena.", "assets/hints/world-marine-life.gif"));
-    for (const sp of species) {
-      const K = MARINE_KINDS[sp.kind] || MARINE_KINDS.algae;
-      const det = el('details', { class: 'species' });
-      det.dataset.key = 'marine:' + sp.id;
-      det.append(el('summary', {}, `${K.icon} ${sp.name} · ${Math.round(sp.amount * 100)}%`));
-      const rows = [
-        row('Nombre', text(sp.name, (v) => { sp.name = v; saveSp(true, false); })),
-        row('Cantidad', slider(sp.amount, (v, d) => { sp.amount = v; if (d) saveSp(); }, { min: 0, max: 2, step: 0.05 })),
-        row('Tamaño', slider(sp.size, (v, d) => { sp.size = v; if (d) saveSp(); }, { min: 0.2, max: 5, step: 0.05 })),
+      const wTabs = [
+        { id: 'water', icon: '💧', label: 'Agua' },
+        { id: 'marine', icon: '🐟', label: 'Fauna', badge: species.length, adv: true },
+        { id: 'lava', icon: '🌋', label: 'Lava', adv: true },
+        { id: 'map', icon: '🗺️', label: 'Mapa' },
       ];
-      if (sp.kind === 'algae' || sp.kind === 'fish') rows.push(row('Imagen', button(sp.image ? '🖼 ' + (this.project.assets?.[sp.image]?.name || 'imagen') : (sp.kind === 'algae' ? 'SVG por defecto · Subir' : 'Pez 3D · Subir imagen'), () => this.pickImage((id) => { sp.image = id; saveSp(); this.renderRight(); }), 'small'),
-        sp.image ? button('✕', () => { delete sp.image; saveSp(); this.renderRight(); }, 'small') : null));
-      if (sp.kind === 'algae' && !sp.image) rows.push(row('Forma', select([['blade', 'Cinta (como césped)'], [0, 'Kelp alto'], [1, 'Hierba marina'], [2, 'Coral'], [3, 'Esponjosa'], [4, 'Abanico']], sp.shape === 'blade' ? 'blade' : sp.svg ?? 0, (v) => { if (v === 'blade') sp.shape = 'blade'; else { delete sp.shape; sp.svg = +v; } saveSp(); this.renderRight(); })));
-      if (sp.kind === 'algae' && sp.shape === 'blade') rows.push(row('Color', color(sp.color || '#3f8f3a', (v, d) => { sp.color = v; if (d) saveSp(); })));
-      rows.push(row('Dónde vive', select(HABITATS, sp.habitat || 'any', (v) => { sp.habitat = v; saveSp(); })));
-      if (sp.kind === 'rock' || sp.kind === 'snail' || sp.kind === 'crab') rows.push(row('Color', color(sp.color || '#888888', (v, d) => { sp.color = v; if (d) saveSp(); })));
-      if (sp.kind === 'fish') {
-        const cols = sp.colors || (sp.colors = ['#ffd23f']);
-        rows.push(
-          row('Colores', ...cols.map((c, i) => color(c, (v, d) => { cols[i] = v; if (d) saveSp(); })), button('+', () => { cols.push('#ffffff'); saveSp(); this.renderRight(); }, 'small'), cols.length > 1 ? button('−', () => { cols.pop(); saveSp(); this.renderRight(); }, 'small') : null),
-          row('Come', select(FISH_DIETS, sp.diet || 'none', (v) => { sp.diet = v; saveSp(); })),
-          row('Por banco', num(sp.school ?? 5, (v) => { sp.school = Math.max(1, Math.round(v)); saveSp(); }, { step: 1, min: 1 })),
-          row('Velocidad', slider(sp.speed ?? 1, (v, d) => { sp.speed = v; if (d) saveSp(); }, { min: 0.2, max: 3, step: 0.05 })),
-          row('', check(!!sp.jump, (v) => { sp.jump = v; saveSp(); }, 'Salta fuera del agua río arriba (como los salmones)')));
+      if (!wTabs.some((x) => x.id === this.waterTab && (!isBasic || !x.adv))) this.waterTab = 'water';
+      R.append(inspectorTabs(wTabs, this.waterTab, (id) => { this.waterTab = id; this.renderRight(); }));
+
+      if (this.waterTab === 'water') {
+        R.append(section('💧 Agua', help("**Agua (configuración)**\nAjustes globales del agua del mundo.\n\n**Qué puedes hacer**\n- Configurar color, nivel, comportamiento y apariencia del agua.\n- Ajustar parámetros visuales y de simulación según opciones disponibles.\n\n**Consejo**\nCombina estos ajustes con la herramienta de pintar agua para dar forma a ríos, lagos y costas.", "assets/hints/world-water-settings.gif"),
+          el('div', { class: 'btn-row', style: { marginBottom: '6px' } },
+            button('Agua cristalina', () => { w.water = { ...(w.water || {}), shallow: '#5fe3e0', deep: '#127a9e', opacity: 0.25, clarity: 9, waves: 0.25 }; this.terrain.water?.applySettings(); this.app.commit('Agua'); this.renderRight(); }, 'small'),
+            button('Mar', () => { w.water = { ...(w.water || {}), shallow: '#3fc6d4', deep: '#0b3a66', opacity: 0.55, clarity: 3, waves: 0.6 }; this.terrain.water?.applySettings(); this.app.commit('Agua'); this.renderRight(); }, 'small'),
+            button('Pantano', () => { w.water = { ...(w.water || {}), shallow: '#6f7d3a', deep: '#26301a', opacity: 0.85, clarity: 0.8, waves: 0.08 }; this.terrain.water?.applySettings(); this.app.commit('Agua'); this.renderRight(); }, 'small'),
+            button('Restablecer', () => { const a = w.water?.autoWalls; w.water = { ...WATER_DEFAULTS, autoWalls: a ?? true }; this.terrain.water?.applySettings(); this.app.commit('Agua'); this.renderRight(); }, 'small')),
+          row('Color orilla', color(ws.shallow, (v, d) => { setW('shallow', v); doneW(d); })),
+          row('Color fondo', color(ws.deep, (v, d) => { setW('deep', v); doneW(d); })),
+          row('Opacidad', slider(ws.opacity, (v, d) => { setW('opacity', v); doneW(d); }, { min: 0, max: 1, step: 0.05 })),
+          row('Claridad (m)', slider(ws.clarity, (v, d) => { setW('clarity', v); doneW(d); }, { min: 0.3, max: 15, step: 0.1 })),
+          row('Olas', slider(ws.waves, (v, d) => { setW('waves', v); doneW(d); }, { min: 0, max: 1.5, step: 0.05 })),
+          row('Velocidad', slider(ws.waveSpeed, (v, d) => { setW('waveSpeed', v); doneW(d); }, { min: 0, max: 3, step: 0.05 })),
+          row('Ondas al tocar', slider(ws.ripples, (v, d) => { setW('ripples', v); doneW(d); }, { min: 0, max: 2, step: 0.05 })),
+          row('Reflejo', slider(ws.reflectStrength, (v, d) => { setW('reflectStrength', v); doneW(d); }, { min: 0, max: 1, step: 0.05 })),
+          row('', check(ws.reflections, (v) => setW('reflections', v, true), 'Reflejos reales (más pesado)')),
+          row('', check(ws.foam, (v) => setW('foam', v), 'Espuma en orillas y ondas')),
+          row('', check(ws.falls, (v) => setW('falls', v, true), 'Cascadas entre niveles')),
+          row('Viento (°)', slider(ws.wind, (v, d) => { setW('wind', v); doneW(d); }, { min: 0, max: 360, step: 5 })),
+          row('', check(ws.autoFlow, (v) => setW('autoFlow', v, true), 'Los ríos corren solos hacia sus cascadas')),
+          row('Corriente (m/s)', slider(ws.flowSpeed, (v, d) => { setW('flowSpeed', v); if (d) { this.app.commit('Agua'); this.terrain.rebuildWater(); } }, { min: 0, max: 3, step: 0.05 })),
+          row('Textura agua', button(ws.texture ? '🖼 ' + (this.project.assets?.[ws.texture]?.name || 'imagen') : 'Por defecto · Subir', () => this.pickImage((id) => { setW('texture', id); this.app.commit('Textura del agua'); this.renderRight(); }), 'small'),
+            ws.texture ? button('✕', () => { setW('texture', null); this.app.commit('Textura del agua'); this.renderRight(); }, 'small', 'Volver a la de por defecto') : null),
+          ws.texture ? row('Tamaño / fuerza', slider(ws.textureScale, (v, d) => { setW('textureScale', v); doneW(d); }, { min: 0.02, max: 1, step: 0.01 }), slider(ws.textureStrength, (v, d) => { setW('textureStrength', v); doneW(d); }, { min: 0, max: 1, step: 0.05 })) : null,
+          row('Textura espuma', button(ws.foamTexture ? '🖼 ' + (this.project.assets?.[ws.foamTexture]?.name || 'imagen') : 'Por defecto · Subir', () => this.pickImage((id) => { setW('foamTexture', id); this.app.commit('Textura de la espuma'); this.renderRight(); }), 'small'),
+            ws.foamTexture ? button('✕', () => { setW('foamTexture', null); this.app.commit('Textura de la espuma'); this.renderRight(); }, 'small', 'Volver a la de por defecto') : null),
+          ws.foamTexture ? row('Tamaño espuma', slider(ws.foamTextureScale, (v, d) => { setW('foamTextureScale', v); doneW(d); }, { min: 0.05, max: 2, step: 0.05 })) : null));
+      } else if (this.waterTab === 'marine') {
+        const spSec = section('🐟 Vida marina', { badge: species.length }, help("**Vida marina**\nConfigura la fauna y elementos marinos del agua.\n\n**Qué puedes hacer**\n- Activar o ajustar especies/vida marina según el entorno.\n- Definir cómo se comporta la vida acuática.\n\n**Consejo**\nUsa vida marina con moderación para dar ambiente sin sobrecargar la escena.", "assets/hints/world-marine-life.gif"));
+        for (const sp of species) {
+          const K = MARINE_KINDS[sp.kind] || MARINE_KINDS.algae;
+          const det = el('details', { class: 'species' });
+          det.dataset.key = 'marine:' + sp.id;
+          det.append(el('summary', {}, `${K.icon} ${sp.name} · ${Math.round(sp.amount * 100)}%`));
+          const rows = [
+            row('Nombre', text(sp.name, (v) => { sp.name = v; saveSp(true, false); })),
+            row('Cantidad', slider(sp.amount, (v, d) => { sp.amount = v; if (d) saveSp(); }, { min: 0, max: 2, step: 0.05 })),
+            row('Tamaño', slider(sp.size, (v, d) => { sp.size = v; if (d) saveSp(); }, { min: 0.2, max: 5, step: 0.05 })),
+          ];
+          if (sp.kind === 'algae' || sp.kind === 'fish') rows.push(row('Imagen', button(sp.image ? '🖼 ' + (this.project.assets?.[sp.image]?.name || 'imagen') : (sp.kind === 'algae' ? 'SVG por defecto · Subir' : 'Pez 3D · Subir imagen'), () => this.pickImage((id) => { sp.image = id; saveSp(); this.renderRight(); }), 'small'),
+            sp.image ? button('✕', () => { delete sp.image; saveSp(); this.renderRight(); }, 'small') : null));
+          if (sp.kind === 'algae' && !sp.image) rows.push(row('Forma', select([['blade', 'Cinta (como césped)'], [0, 'Kelp alto'], [1, 'Hierba marina'], [2, 'Coral'], [3, 'Esponjosa'], [4, 'Abanico']], sp.shape === 'blade' ? 'blade' : sp.svg ?? 0, (v) => { if (v === 'blade') sp.shape = 'blade'; else { delete sp.shape; sp.svg = +v; } saveSp(); this.renderRight(); })));
+          if (sp.kind === 'algae' && sp.shape === 'blade') rows.push(row('Color', color(sp.color || '#3f8f3a', (v, d) => { sp.color = v; if (d) saveSp(); })));
+          rows.push(row('Dónde vive', select(HABITATS, sp.habitat || 'any', (v) => { sp.habitat = v; saveSp(); })));
+          if (sp.kind === 'rock' || sp.kind === 'snail' || sp.kind === 'crab') rows.push(row('Color', color(sp.color || '#888888', (v, d) => { sp.color = v; if (d) saveSp(); })));
+          if (sp.kind === 'fish') {
+            const cols = sp.colors || (sp.colors = ['#ffd23f']);
+            rows.push(
+              row('Colores', ...cols.map((c, i) => color(c, (v, d) => { cols[i] = v; if (d) saveSp(); })), button('+', () => { cols.push('#ffffff'); saveSp(); this.renderRight(); }, 'small'), cols.length > 1 ? button('−', () => { cols.pop(); saveSp(); this.renderRight(); }, 'small') : null),
+              row('Come', select(FISH_DIETS, sp.diet || 'none', (v) => { sp.diet = v; saveSp(); })),
+              row('Por banco', num(sp.school ?? 5, (v) => { sp.school = Math.max(1, Math.round(v)); saveSp(); }, { step: 1, min: 1 })),
+              row('Velocidad', slider(sp.speed ?? 1, (v, d) => { sp.speed = v; if (d) saveSp(); }, { min: 0.2, max: 3, step: 0.05 })),
+              row('', check(!!sp.jump, (v) => { sp.jump = v; saveSp(); }, 'Salta fuera del agua río arriba (como los salmones)')));
+          }
+          rows.push(row('Modelo 3D', select([['', sp.kind === 'rock' || sp.kind === 'snail' || sp.kind === 'crab' ? '— forma por defecto —' : sp.image ? '— la imagen —' : '— por defecto —'], ...models.map((m) => [m.id, (m.kind === 'character' ? '🧍 ' : '📦 ') + m.name])], sp.modelId || '', (v) => { if (v) sp.modelId = v; else delete sp.modelId; saveSp(); this.renderRight(); })));
+          if (sp.modelId) rows.push(row('Giro modelo', select([[0, '0°'], [90, '90°'], [180, '180°'], [270, '270°']], sp.rot ?? (sp.kind === 'fish' ? 90 : 0), (v) => { sp.rot = +v; saveSp(); })));
+          rows.push(el('div', { class: 'btn-row' }, button('Duplicar', () => { species.push({ ...sp, id: sp.kind + '_' + Math.random().toString(36).slice(2, 7), name: sp.name + ' 2', colors: sp.colors ? [...sp.colors] : undefined }); saveSp(); this.renderRight(); }, 'small'),
+            button('Quitar', () => { species.splice(species.indexOf(sp), 1); saveSp(); this.renderRight(); }, 'small danger')));
+          det.append(...rows.filter(Boolean));
+          spSec.append(det);
+        }
+        spSec.append(
+          el('div', { class: 'btn-row' }, ...Object.entries(MARINE_KINDS).map(([k, K]) => button('➕ ' + K.icon + ' ' + K.name, () => { species.push(newSpecies(k)); saveSp(); this.renderRight(); }, 'small'))),
+          el('div', { class: 'btn-row' }, button('Restablecer vida marina', () => { w.water = { ...(w.water || {}), species: DEFAULT_SPECIES.map((x) => ({ ...x, colors: x.colors ? [...x.colors] : undefined })), speciesV: 2 }; this.app.commit('Vida marina'); this.rebuildMarine(); this.renderRight(); }, 'small')));
+        R.append(spSec);
+      } else if (this.waterTab === 'lava') {
+        R.append(section('🌋 Lava', help("**Lava (configuración)**\nAjustes globales de la lava del mundo.\n\n**Qué puedes hacer**\n- Configurar apariencia, daño/comportamiento y parámetros de lava.\n- Ajustar el look para zonas volcánicas o peligrosas.\n\n**Consejo**\nMarca claramente las zonas de lava para que el jugador identifique el peligro.", "assets/hints/world-lava-settings.gif"),
+          row('Color caliente', color(ls.hot, (v, d) => setL('hot', v, d))),
+          row('Color medio', color(ls.mid, (v, d) => setL('mid', v, d))),
+          row('Costra', color(ls.crust, (v, d) => setL('crust', v, d))),
+          row('Brillo', slider(ls.glow, (v, d) => setL('glow', v, d), { min: 0.3, max: 4, step: 0.05 })),
+          row('Cantidad de costra', slider(ls.crustAmount, (v, d) => setL('crustAmount', v, d), { min: 0, max: 1, step: 0.05 })),
+          row('Velocidad', slider(ls.speed, (v, d) => setL('speed', v, d), { min: 0, max: 1.5, step: 0.05 })),
+          row('', check(ls.embers, (v) => { w.lava = { ...(w.lava || {}), embers: v }; this.app.commit('Lava'); this.terrain.rebuildWater(); }, 'Chispas')),
+          row('Burbujas', slider(ls.bubbles, (v, d) => setL('bubbles', v, d), { min: 0, max: 2, step: 0.05 })),
+          row('Gotas que saltan', slider(ls.bombs, (v, d) => setL('bombs', v, d), { min: 0, max: 4, step: 0.05 })),
+          row('', check(ls.overflow, (v) => { w.lava = { ...(w.lava || {}), overflow: v }; this.app.commit('Lava'); this.terrain.rebuildWater(); this.renderRight(); }, 'Se desborda: cae y baja por la ladera')),
+          ls.overflow ? row('Enfriamiento (s)', slider(ls.coolTime, (v, d) => { w.lava = { ...(w.lava || {}), coolTime: v }; if (d) { this.app.commit('Lava'); this.terrain.rebuildWater(); } }, { min: 3, max: 120, step: 1 })) : null,
+          ls.overflow ? row('Velocidad colada', slider(ls.flowSpeed, (v, d) => { w.lava = { ...(w.lava || {}), flowSpeed: v }; this.terrain.water?.applySettings(); if (d) { this.app.commit('Lava'); this.terrain.rebuildWater(); } }, { min: 0.1, max: 4, step: 0.05 })) : null,
+          ls.overflow ? hint(`La colada llega a ~${Math.round(Math.min(120, ls.coolTime * ls.flowSpeed))} m antes de solidificarse.`) : null,
+          button('Restablecer', () => { w.lava = { ...LAVA_DEFAULTS }; this.terrain.water?.applySettings(); this.app.commit('Lava'); this.renderRight(); }, 'small')));
+      } else {
+        R.append(...makeMapNodes());
       }
-      rows.push(row('Modelo 3D', select([['', sp.kind === 'rock' || sp.kind === 'snail' || sp.kind === 'crab' ? '— forma por defecto —' : sp.image ? '— la imagen —' : '— por defecto —'], ...models.map((m) => [m.id, (m.kind === 'character' ? '🧍 ' : '📦 ') + m.name])], sp.modelId || '', (v) => { if (v) sp.modelId = v; else delete sp.modelId; saveSp(); this.renderRight(); })));
-      if (sp.modelId) rows.push(row('Giro modelo', select([[0, '0°'], [90, '90°'], [180, '180°'], [270, '270°']], sp.rot ?? (sp.kind === 'fish' ? 90 : 0), (v) => { sp.rot = +v; saveSp(); })));
-      rows.push(el('div', { class: 'btn-row' }, button('Duplicar', () => { species.push({ ...sp, id: sp.kind + '_' + Math.random().toString(36).slice(2, 7), name: sp.name + ' 2', colors: sp.colors ? [...sp.colors] : undefined }); saveSp(); this.renderRight(); }, 'small'),
-        button('Quitar', () => { species.splice(species.indexOf(sp), 1); saveSp(); this.renderRight(); }, 'small danger')));
-      det.append(...rows.filter(Boolean));
-      spSec.append(det);
+      R.scrollTop = scrollTop;
+      R.querySelectorAll('details').forEach((d) => {
+        const k = d.dataset.key || d.querySelector('summary')?.textContent?.trim() || '';
+        if (openKeys.has(k)) d.open = true;
+      });
+      return;
     }
-    spSec.append(
-      el('div', { class: 'btn-row' }, ...Object.entries(MARINE_KINDS).map(([k, K]) => button('➕ ' + K.icon + ' ' + K.name, () => { species.push(newSpecies(k)); saveSp(); this.renderRight(); }, 'small'))),
-      el('div', { class: 'btn-row' }, button('Restablecer vida marina', () => { w.water = { ...(w.water || {}), species: DEFAULT_SPECIES.map((x) => ({ ...x, colors: x.colors ? [...x.colors] : undefined })), speciesV: 2 }; this.app.commit('Vida marina'); this.rebuildMarine(); this.renderRight(); }, 'small')));
-    if (isWater) R.append(spSec);
 
-    const ls = lavaSettings(w);
-    const setL = (k, v, d) => { w.lava = { ...(w.lava || {}), [k]: v }; this.terrain.water?.applySettings(); if (d) this.app.commit('Lava'); };
-    if (isWater) R.append(section('🌋 Lava', help("**Lava (configuración)**\nAjustes globales de la lava del mundo.\n\n**Qué puedes hacer**\n- Configurar apariencia, daño/comportamiento y parámetros de lava.\n- Ajustar el look para zonas volcánicas o peligrosas.\n\n**Consejo**\nMarca claramente las zonas de lava para que el jugador identifique el peligro.", "assets/hints/world-lava-settings.gif"),
-      row('Color caliente', color(ls.hot, (v, d) => setL('hot', v, d))),
-      row('Color medio', color(ls.mid, (v, d) => setL('mid', v, d))),
-      row('Costra', color(ls.crust, (v, d) => setL('crust', v, d))),
-      row('Brillo', slider(ls.glow, (v, d) => setL('glow', v, d), { min: 0.3, max: 4, step: 0.05 })),
-      row('Cantidad de costra', slider(ls.crustAmount, (v, d) => setL('crustAmount', v, d), { min: 0, max: 1, step: 0.05 })),
-      row('Velocidad', slider(ls.speed, (v, d) => setL('speed', v, d), { min: 0, max: 1.5, step: 0.05 })),
-      row('', check(ls.embers, (v) => { w.lava = { ...(w.lava || {}), embers: v }; this.app.commit('Lava'); this.terrain.rebuildWater(); }, 'Chispas')),
-      row('Burbujas', slider(ls.bubbles, (v, d) => setL('bubbles', v, d), { min: 0, max: 2, step: 0.05 })),
-      row('Gotas que saltan', slider(ls.bombs, (v, d) => setL('bombs', v, d), { min: 0, max: 4, step: 0.05 })),
-      row('', check(ls.overflow, (v) => { w.lava = { ...(w.lava || {}), overflow: v }; this.app.commit('Lava'); this.terrain.rebuildWater(); this.renderRight(); }, 'Se desborda: cae y baja por la ladera')),
-      ls.overflow ? row('Enfriamiento (s)', slider(ls.coolTime, (v, d) => { w.lava = { ...(w.lava || {}), coolTime: v }; if (d) { this.app.commit('Lava'); this.terrain.rebuildWater(); } }, { min: 3, max: 120, step: 1 })) : null,
-      ls.overflow ? row('Velocidad colada', slider(ls.flowSpeed, (v, d) => { w.lava = { ...(w.lava || {}), flowSpeed: v }; this.terrain.water?.applySettings(); if (d) { this.app.commit('Lava'); this.terrain.rebuildWater(); } }, { min: 0.1, max: 4, step: 0.05 })) : null,
-      ls.overflow ? hint(`La colada baja por lo más bajo del terreno y se solidifica en roca a los ${ls.coolTime} s de salir: llega a unos ${Math.round(Math.min(120, ls.coolTime * ls.flowSpeed))} m. Mientras está caliente, quema.`) : null,
-      button('Restablecer', () => { w.lava = { ...LAVA_DEFAULTS }; this.terrain.water?.applySettings(); this.app.commit('Lava'); this.renderRight(); }, 'small')));
+    const tabs = [];
+    if (isTerrain || isGrass || isCave) tabs.push({ id: 'terrain', icon: '🏔️', label: 'Terreno' });
+    if (showGlobal) {
+      tabs.push({ id: 'env', icon: '☀️', label: 'Entorno' });
+      tabs.push({ id: 'weather', icon: '🌦️', label: 'Clima' });
+    }
+    tabs.push({ id: 'map', icon: '🗺️', label: 'Mapa' });
+    if (!tabs.some((x) => x.id === this.rightTab)) this.rightTab = tabs[0].id;
+    if (tabs.length > 1) R.append(inspectorTabs(tabs, this.rightTab, (id) => { this.rightTab = id; this.renderRight(); }));
 
-    if (showGlobal) R.append(section('Entorno', help("**Entorno**\nAjustes generales del entorno de la escena.\n\n**Qué puedes hacer**\n- Configurar parámetros ambientales globales.\n- Ajustar la atmósfera general del mundo.\n\n**Consejo**\nEl entorno afecta mucho al tono visual: ajústalo junto con hora, clima y viento.", "assets/hints/world-environment.gif"),
-      row('Cielo', color(w.sky, (v, d) => { w.sky = v; commitEnv(d); })),
-      row('Sol', slider(w.sun, (v, d) => { w.sun = v; commitEnv(d); }, { min: 0, max: 6, step: 0.1 })),
-      row('Ambiente', slider(w.ambient, (v, d) => { w.ambient = v; commitEnv(d); }, { min: 0, max: 3, step: 0.05 })),
-      row('', check(w.fog !== false, (v) => { w.fog = v; commitEnv(true); }, 'Niebla')),
-      row('Bruma', slider(w.mist || 0, (v, d) => { w.mist = v; commitEnv(d); }, { min: 0, max: 1, step: 0.05 })),
-      row('', check(w.showParticleHelpers !== false, (v) => { w.showParticleHelpers = v; this.app.commit('Ayudas de partículas'); }, 'Mostrar ayudas de partículas'))));
+    if (this.rightTab === 'terrain') {
+      const restyle = (done) => { if (done) { this.app.commit('Estilo del terreno'); this.refresh(); } };
+      if (isTerrain || isGrass || isCave) R.append(section('Estilo del terreno', { collapsible: true, open: true }, help("**Estilo del terreno**\nDefine el aspecto visual general del terreno.\n\n**Qué puedes hacer**\n- Elegir preset/estilo de terreno.\n- Cambiar la apariencia base (colores, materiales, look general).\n\n**Consejo**\nElige el estilo antes de pintar muchos detalles para mantener coherencia visual.", "assets/hints/world-terrain-style.gif"),
+        row('Estilo', select({ smooth: 'Suave (bordes redondeados)', blocks: 'Bloques' }, w.style || 'smooth', (v) => { w.style = v; restyle(true); this.renderRight(); })),
+        w.style !== 'blocks' ? row('Redondeo', slider(w.round ?? 0.8, (v, d) => { w.round = v; restyle(d); }, { min: 0, max: 3, step: 0.1 })) : null,
+        w.style !== 'blocks' ? row('Fundido', slider(w.fade ?? 1.2, (v, d) => { w.fade = v; restyle(d); }, { min: 0, max: 4, step: 0.1 })) : null));
 
-    // hora del día y ciclo día/noche
-    const dayRow = el('span', { class: 'hint' }, fmtHour(w.time ?? DAY_DEFAULTS.time));
-    if (showGlobal) R.append(section('🌗 Hora del día', help("**Hora del día**\nControla la hora y la iluminación solar/lunar del mundo.\n\n**Qué puedes hacer**\n- Cambiar la hora del día para ajustar luz, sombras y ambiente.\n- Simular amanecer, día, atardecer o noche.\n\n**Consejo**\nLa hora del día cambia totalmente la lectura del nivel; prueba tu escena en varias horas.", "assets/hints/world-time.gif"),
-      row('Hora', slider(w.time ?? DAY_DEFAULTS.time, (v, d) => { w.time = v; this.env._ownTime = undefined; this.env.setTime(v); this.env._ownTime = undefined; dayRow.textContent = fmtHour(v); if (d) this.app.commit('Hora del día'); }, { min: 0, max: 24, step: 0.25 })),
-      row('', dayRow),
-      row('', check(!!w.dayCycle, (v) => { w.dayCycle = v; this.app.commit('Ciclo día/noche'); this.renderRight(); }, 'Ciclo día/noche (el tiempo pasa solo al jugar)')),
-      w.dayCycle ? row('Duración de un día (min)', slider(w.dayMinutes ?? DAY_DEFAULTS.dayMinutes, (v, d) => { w.dayMinutes = v; if (d) this.app.commit('Duración del día'); }, { min: 1, max: 120, step: 1 })) : null,
-      row('Amanecer', slider(w.sunrise ?? DAY_DEFAULTS.sunrise, (v, d) => { w.sunrise = v; this.env.setTime(w.time ?? DAY_DEFAULTS.time); this.env._ownTime = undefined; if (d) this.app.commit('Amanecer'); }, { min: 3, max: 10, step: 0.25 })),
-      row('Anochecer', slider(w.sunset ?? DAY_DEFAULTS.sunset, (v, d) => { w.sunset = v; this.env.setTime(w.time ?? DAY_DEFAULTS.time); this.env._ownTime = undefined; if (d) this.app.commit('Anochecer'); }, { min: 15, max: 23, step: 0.25 })),
-      el('div', { class: 'btn-row' }, ...[['🌅', 7], ['☀️', 13], ['🌇', 19.5], ['🌙', 23]].map(([ic, hh]) => button(ic + ' ' + fmtHour(hh), () => { w.time = hh; this.env.setTime(hh); this.env._ownTime = undefined; this.app.commit('Hora del día'); this.renderRight(); }, 'small'))),
-      hint('De noche se encienden las luces de los vehículos y salen las estrellas. Micro-códigos: api.world.setTime(hora), api.world.time, api.world.setDayCycle(true/false, minutos), api.world.isNight.')));
+      const regrass = (done) => { if (done) { this.app.commit('Césped'); this.terrain.rebuildGrass(); } };
+      if (isTerrain || isGrass) R.append(section('🌿 Césped', { collapsible: true, open: true }, help("**Césped**\nAjustes globales del césped/hierba en el mundo.\n\n**Qué puedes hacer**\n- Configurar apariencia y comportamiento general del césped.\n- Activar/desactivar o ajustar parámetros visuales.\n\n**Consejo**\nAjusta el césped junto con el estilo del terreno para que el bioma se vea consistente.", "assets/hints/world-grass-settings.gif"),
+        row('', check(w.grassOn !== false, (v) => { w.grassOn = v; regrass(true); }, 'Mostrar césped')),
+        row('Altura', slider(w.grassHeight ?? 0.55, (v, d) => { w.grassHeight = v; regrass(d); }, { min: 0.15, max: 1.6, step: 0.05 })),
+        row('Color base', color(w.grassBase || '#2f7d32', (v, d) => { w.grassBase = v; regrass(d); })),
+        row('Color punta', color(w.grassTip || '#b7e35a', (v, d) => { w.grassTip = v; regrass(d); })),
+        el('div', { class: 'btn-row' },
+          button('Césped en todo el verde', () => { delete w.grass; regrass(true); }, 'small', 'Vuelve al modo automático: hierba en todas las casillas de césped'),
+          button('Quitar toda', () => { ensureGrassString(w); w.grass = '0'.repeat(w.tiles.length); regrass(true); }, 'small danger'))));
 
-    // viento: mueve el pelo, la ropa y lo que tenga zonas dinámicas
-    w.wind ??= {};
-    if (showGlobal) R.append(section('🌬 Viento', help("**Viento**\nAjustes del viento en el mundo.\n\n**Qué puedes hacer**\n- Configurar intensidad y dirección del viento.\n- Afectar elementos que respondan al viento (hierba, partículas, etc.).\n\n**Consejo**\nUn viento suave añade vida; valores altos pueden distraer o afectar la jugabilidad según el caso.", "assets/hints/world-wind.gif"),
-      row('Fuerza', slider(w.wind.strength ?? 0.25, (v, d) => { w.wind.strength = v; if (d) this.app.commit('Viento'); }, { min: 0, max: 2, step: 0.05 })),
-      row('Dirección (°)', slider(w.wind.dir ?? 45, (v, d) => { w.wind.dir = v; if (d) this.app.commit('Viento'); }, { min: 0, max: 360, step: 5 })),
-      row('Rachas', slider(w.wind.gusts ?? 0.5, (v, d) => { w.wind.gusts = v; if (d) this.app.commit('Viento'); }, { min: 0, max: 1, step: 0.05 })),
-      hint('Mueve el pelo, la ropa y las zonas dinámicas pintadas en 📦 Modelos.')));
+      if (isTerrain || isCave) R.append(section('Generador de terreno', { collapsible: true, open: true }, help("**Generador de terreno**\nGenera terreno proceduralmente con parámetros configurables.\n\n**Qué puedes hacer**\n- Ajustar parámetros de generación (altura, ruido, forma, etc.).\n- Generar una base de terreno rápidamente y luego editarla a mano.\n\n**Consejo**\nUsa el generador para crear la base y después refina con las herramientas de altura/material para darle intención de diseño.", "assets/hints/world-terrain-gen.gif"),
+        row('Tipo', select({ flat: 'Plano', hills: 'Colinas', island: 'Isla', mountains: 'Montañas', canyon: 'Cañón con río', sanborondon: 'Isla volcánica (San Borondón)' }, this.genKind, (v) => { this.genKind = v; })),
+        row('Semilla', num(this.genSeed, (v) => { this.genSeed = Math.round(v); }, { step: 1 })),
+        el('div', { class: 'btn-row' },
+          button('Generar', () => {
+            if (!confirm('Esto reemplaza todo el terreno actual. ¿Continuar?')) return;
+            generateTerrain(w, this.genKind, this.genSeed);
+            this.app.commit('Generar terreno');
+            this.refresh();
+          }, 'primary'),
+          button('🎲', () => { this.genSeed = Math.floor(Math.random() * 99999); this.renderRight(); }, '', 'Semilla aleatoria')),
+        button('Ajustar objetos al terreno', () => this.snapEntitiesToGround(), 'block')));
+    } else if (this.rightTab === 'env') {
+      R.append(section('Entorno', { collapsible: true, open: true }, help("**Entorno**\nAjustes generales del entorno de la escena.\n\n**Qué puedes hacer**\n- Configurar parámetros ambientales globales.\n- Ajustar la atmósfera general del mundo.\n\n**Consejo**\nEl entorno afecta mucho al tono visual: ajústalo junto con hora, clima y viento.", "assets/hints/world-environment.gif"),
+        row('Cielo', color(w.sky, (v, d) => { w.sky = v; commitEnv(d); })),
+        row('Sol', slider(w.sun, (v, d) => { w.sun = v; commitEnv(d); }, { min: 0, max: 6, step: 0.1 })),
+        row('Ambiente', slider(w.ambient, (v, d) => { w.ambient = v; commitEnv(d); }, { min: 0, max: 3, step: 0.05 })),
+        row('', check(w.fog !== false, (v) => { w.fog = v; commitEnv(true); }, 'Niebla')),
+        row('Bruma', slider(w.mist || 0, (v, d) => { w.mist = v; commitEnv(d); }, { min: 0, max: 1, step: 0.05 })),
+        row('', check(w.showParticleHelpers !== false, (v) => { w.showParticleHelpers = v; this.app.commit('Ayudas de partículas'); }, 'Mostrar ayudas de partículas'))));
 
-    // clima inicial: capas combinables (se puede cambiar después desde micro-códigos o gatillos)
-    const rainTypes = (w.rainTypes = migrateRainTypes(w.rainTypes, w.weather));
-    const snowTypes = (w.snowTypes = migrateSnowTypes(w.snowTypes, w.weather));
-    const cw = (w.weather = migrateWeather(w.weather));
-    cw.rainType ||= rainTypes[0]?.id || 'agua';
-    cw.snowType ||= snowTypes[0]?.id || 'copo';
-    const previewWeather = () => {
-      if (!this.env) return;
-      Object.assign(this.env.weather, { rain: cw.rain, snow: cw.snow, clouds: cw.clouds, sun: cw.sun, wind: cw.wind, haze: cw.haze, flash: 0, rainType: cw.rainType || 'agua', snowType: cw.snowType || 'copo' });
-      this.env.applyWeather?.();
-      if (this.weatherPreviewOn) this.weatherPreview?.set(migrateWeather(cw), 0.4);
-    };
-    const setC = (k, v, d) => { cw[k] = v; previewWeather(); if (d) this.app.commit('Clima'); };
-    const weatherNames = { despejado: 'Despejado', soleado: 'Soleado', nublado: 'Nublado', lluvia: 'Lluvia', tormenta: 'Tormenta', huracan: 'Huracán', niebla: 'Niebla', nevada: 'Nevada', ventisca: 'Ventisca' };
-    if (showGlobal) R.append(section('🌦️ Clima', help("**Clima**\nConfigura el clima del mundo.\n\n**Qué puedes hacer**\n- Seleccionar tipo de clima (despejado, lluvia, nieve, etc.).\n- Ajustar intensidad y comportamiento climático.\n\n**Consejo**\nEl clima impacta en visibilidad, ambientación y mecánicas; pruébalo junto con iluminación y materiales mojados/nieve.", "assets/hints/world-weather.gif"),
-      row('Preset', select([['', '— Elegir preset —'], ...Object.entries(WEATHER_PRESETS).map(([k]) => [k, weatherNames[k] || k])], '', (v) => {
-        if (!v) return;
-        Object.assign(cw, defaultWeather(), WEATHER_PRESETS[v]);
-        previewWeather(); this.app.commit('Clima'); this.renderRight();
-      })),
-      row('Lluvia', slider(cw.rain, (v, d) => setC('rain', v, d), { min: 0, max: 1, step: 0.05 })),
-      row('Charcos', slider(cw.puddles, (v, d) => setC('puddles', v, d), { min: 0, max: 1, step: 0.05 })),
-      row('Nevada (cantidad)', slider(cw.snow ?? 0, (v, d) => setC('snow', v, d), { min: 0, max: 1, step: 0.05 })),
-      row('Nublado', slider(cw.clouds, (v, d) => setC('clouds', v, d), { min: 0, max: 1, step: 0.05 })),
-      row('Sol', slider(cw.sun, (v, d) => setC('sun', v, d), { min: 0, max: 2, step: 0.05 })),
-      row('Viento', slider(cw.wind, (v, d) => setC('wind', v, d), { min: 0, max: 1, step: 0.05 })),
-      row('Dirección (°)', slider(cw.windDir, (v, d) => setC('windDir', v, d), { min: 0, max: 360, step: 5 })),
-      row('Rachas', slider(cw.gusts, (v, d) => setC('gusts', v, d), { min: 0, max: 2, step: 0.05 })),
-      row('Rayos', slider(cw.lightning, (v, d) => setC('lightning', v, d), { min: 0, max: 1, step: 0.05 })),
-      row('Niebla', slider(cw.haze, (v, d) => setC('haze', v, d), { min: 0, max: 1, step: 0.05 })),
-      row('Tipo de lluvia', select(rainTypes.map((t) => [t.id, t.name || t.id]), cw.rainType || rainTypes[0].id, (v) => { setC('rainType', v, true); this.renderRight(); })),
-      row('Tipo de nieve', select(snowTypes.map((t) => [t.id, t.name || t.id]), cw.snowType || snowTypes[0].id, (v) => {
-        setC('snowType', v, true);
-        this.renderRight();
-      })),
-      el('div', { class: 'btn-row' },
-        button(this.weatherPreviewOn ? '⏹ Detener preview' : '▶ Preview clima', () => {
-          if (this.weatherPreviewOn) this.stopWeatherPreview();
-          else this.startWeatherPreview(cw);
-          this.renderRight();
-        }, 'small', 'Muestra lluvia, nieve, charcos, rayos, niebla y viento en la vista del editor'),
-      ),
-      hint('Aquí va el clima con el que empieza el juego. Igual que con la lluvia: «Lluvia» y «Charcos» son la intensidad global; el estilo de las gotas se ajusta en «🌧️ Tipos de lluvia». Con la nieve pasa lo mismo: «Nevada (cantidad)» es la intensidad y «Tipo de nieve» elige el copo; su tamaño, velocidad, cantidad de copos, acumulación, expansión, deshielo, color y charco al derretirse se configuran solo en «❄️ Tipos de nieve». Pulsa «▶ Preview clima» para verlo en el editor. Se pueden activar varias capas a la vez (lluvia + nieve + viento + rayos + nublado): la lluvia moja de arriba abajo y la nieve deja copos que se acumulan sobre suelo, tejados y personajes, se extienden sin saltos, se hunden al pisarlos con normal map procedural y solo se derriten cuando deja de nevar. Durante la partida: api.weather.set({ rain: 1, snow: 0.5, wind: 1, clouds: 1 }, 3) o un gatillo de Historia → «Cambiar el clima». Micro-códigos: api.weather.lluvia(v), nieve(v), nevada(), ventisca(), nublado, soleado, viento, rayos, niebla, tormenta(), huracan(), despejar(), rayo(), clearSnow().')));
+      const dayRow = el('span', { class: 'hint' }, fmtHour(w.time ?? DAY_DEFAULTS.time));
+      R.append(section('🌗 Hora del día', { collapsible: true, open: true }, help("**Hora del día**\nControla la hora y la iluminación solar/lunar del mundo.\n\n**Qué puedes hacer**\n- Cambiar la hora del día para ajustar luz, sombras y ambiente.\n- Simular amanecer, día, atardecer o noche.\n\n**Consejo**\nLa hora del día cambia totalmente la lectura del nivel; prueba tu escena en varias horas.", "assets/hints/world-time.gif"),
+        row('Hora', slider(w.time ?? DAY_DEFAULTS.time, (v, d) => { w.time = v; this.env._ownTime = undefined; this.env.setTime(v); this.env._ownTime = undefined; dayRow.textContent = fmtHour(v); if (d) this.app.commit('Hora del día'); }, { min: 0, max: 24, step: 0.25 })),
+        row('', dayRow),
+        row('', check(!!w.dayCycle, (v) => { w.dayCycle = v; this.app.commit('Ciclo día/noche'); this.renderRight(); }, 'Ciclo día/noche (el tiempo pasa solo al jugar)')),
+        w.dayCycle ? row('Duración de un día (min)', slider(w.dayMinutes ?? DAY_DEFAULTS.dayMinutes, (v, d) => { w.dayMinutes = v; if (d) this.app.commit('Duración del día'); }, { min: 1, max: 120, step: 1 })) : null,
+        row('Amanecer', slider(w.sunrise ?? DAY_DEFAULTS.sunrise, (v, d) => { w.sunrise = v; this.env.setTime(w.time ?? DAY_DEFAULTS.time); this.env._ownTime = undefined; if (d) this.app.commit('Amanecer'); }, { min: 3, max: 10, step: 0.25 })),
+        row('Anochecer', slider(w.sunset ?? DAY_DEFAULTS.sunset, (v, d) => { w.sunset = v; this.env.setTime(w.time ?? DAY_DEFAULTS.time); this.env._ownTime = undefined; if (d) this.app.commit('Anochecer'); }, { min: 15, max: 23, step: 0.25 })),
+        el('div', { class: 'btn-row' }, ...[['🌅', 7], ['☀️', 13], ['🌇', 19.5], ['🌙', 23]].map(([ic, hh]) => button(ic + ' ' + fmtHour(hh), () => { w.time = hh; this.env.setTime(hh); this.env._ownTime = undefined; this.app.commit('Hora del día'); this.renderRight(); }, 'small')))));
 
-    // Tipos de lluvia configurables: gotas, textura, normal, brillo, dureza y emisión.
-    const selType = rainTypes.find((t) => t.id === cw.rainType) || rainTypes[0];
-    const setT = (k, v, d = true) => { selType[k] = v; previewWeather(); if (d) this.app.commit('Tipo de lluvia'); };
-    // El charco se guarda dentro del tipo: cada lluvia puede tener el suyo.
-    const setTP = (k, v, d = true) => {
-      selType.puddle = migratePuddle({ ...(selType.puddle || {}), [k]: v });
-      previewWeather(); if (d) this.app.commit('Charco del tipo de lluvia');
-    };
-    const puddleRows = (p, set, label) => [
-      row(`${label}: tinte`, color(p.tint || '#b7dbe8', (v, d) => set('tint', v, d))),
-      row(`${label}: reacción de onda`, slider(p.wave ?? 0.35, (v, d) => set('wave', v, d), { min: 0, max: 2, step: 0.05 })),
-      row(`${label}: velocidad de onda`, slider(p.waveSpeed ?? 0.85, (v, d) => set('waveSpeed', v, d), { min: 0.1, max: 3, step: 0.05 })),
-      row(`${label}: secado`, slider(p.dry ?? 1.5, (v, d) => set('dry', v, d), { min: 0, max: 3, step: 0.05 })),
-      row(`${label}: expansión`, slider(p.spread ?? 0.5, (v, d) => set('spread', v, d), { min: 0, max: 3, step: 0.05 })),
-      row(`${label}: viscosidad`, slider(p.viscosity ?? 0.8, (v, d) => set('viscosity', v, d), { min: 0, max: 2, step: 0.05 })),
-    ];
-    const matNames = Object.fromEntries(Object.entries(RAIN_MATERIAL_PRESETS).map(([k, p]) => [k, p.name]));
-    const texRow = (label, key) => row(label,
-      button(selType[key] ? '🖼 ' + (this.project.assets?.[selType[key]]?.name || 'imagen') : 'Por defecto · Subir', () => this.pickImage((id) => { setT(key, id); this.renderRight(); }), 'small'),
-      selType[key] ? button('Quitar', () => { setT(key, null); this.renderRight(); }, 'small') : null);
-    const tRows = [
-      row('Nombre', text(selType.name, (v) => setT('name', v))),
-      row('Cantidad de gotas', num(selType.drops, (v) => setT('drops', Math.max(0, v)), { step: 0.1, min: 0 }), el('span', { class: 'hint' }, 'sin límite · 0 = sin gotas')),
-      row('Tamaño de gota (m, 0=auto)', num(selType.dropSize ?? 0, (v) => setT('dropSize', Math.max(0, v)), { step: 0.005, min: 0 })),
-      row('Factor de tamaño', num(selType.size, (v) => setT('size', v), { step: 0.05, min: 0.2, max: 4 })),
-      row('Billboard estirado', check(selType.stretched !== false, (v) => { setT('stretched', v); this.renderRight(); })),
-      ...(selType.stretched === false ? [] : [row('Estiramiento', slider(selType.stretch ?? 3, (v, d) => setT('stretch', v, d), { min: 0, max: 20, step: 0.1 }))]),
-      row('Velocidad de caída', slider(selType.fallSpeed ?? 13, (v, d) => setT('fallSpeed', v, d), { min: 0.1, max: 60, step: 0.1 })),
-      row('Material', select(matNames, selType.material || 'agua', (v) => {
-        const p = RAIN_MATERIAL_PRESETS[v];
-        if (p) Object.assign(selType, { color: p.color, roughness: p.roughness, metalness: p.metalness, emissive: p.emissive, emissiveIntensity: p.emissiveIntensity, normalScale: p.normalScale, opacity: p.opacity });
-        setT('material', v); this.renderRight();
-      })),
-      row('Color de gota', color(selType.color, (v, d) => setT('color', v, d))),
-      texRow('Textura (color)', 'texture'),
-      texRow('Mapa de normales', 'normalMap'),
-      texRow('Textura de emisión', 'emissiveMap'),
-      row('Fuerza relieve', slider(selType.normalScale ?? 0.6, (v, d) => setT('normalScale', v, d), { min: 0, max: 3, step: 0.05 })),
-      row('Brillo (lisura)', slider(1 - (selType.roughness ?? 0.18), (v, d) => setT('roughness', +(1 - v).toFixed(3), d), { min: 0, max: 1, step: 0.01 })),
-      row('Dureza / metal', slider(selType.metalness ?? 0.05, (v, d) => setT('metalness', v, d), { min: 0, max: 1, step: 0.01 })),
-      row('Color de emisión', color(selType.emissive || '#000000', (v, d) => setT('emissive', v, d))),
-      row('Intensidad emisión', slider(selType.emissiveIntensity ?? 0, (v, d) => setT('emissiveIntensity', v, d), { min: 0, max: 10, step: 0.05 })),
-      row('Opacidad', slider(selType.opacity ?? 0.95, (v, d) => setT('opacity', v, d), { min: 0, max: 1, step: 0.05 })),
-      ...puddleRows(migratePuddle(selType.puddle), setTP, 'Charco'),
-    ];
-    if (showGlobal) R.append(section('🌧️ Tipos de lluvia', help("**Tipos de lluvia**\nGestiona los tipos/presets de lluvia disponibles.\n\n**Qué puedes hacer**\n- Elegir o configurar variantes de lluvia.\n- Ajustar cómo se ve y se comporta la lluvia en la escena.\n\n**Consejo**\nCombina el tipo de lluvia con la intensidad del clima para conseguir el efecto deseado.", "assets/hints/world-rain-types.gif"),
-      hint('Cada gota lleva su material: color, textura, mapa de normales, brillo, dureza y emisión (imprescindible para lava, plasma o lluvia radioactiva). «Cantidad de gotas» es un valor libre, sin límite. «Tamaño de gota (m)» fija el tamaño real (0 = automático según la intensidad) y «Factor de tamaño» escala el modo automático. «Billboard estirado» alarga la gota en la dirección de caída y «Estiramiento» controla cuánto; «Velocidad de caída» es la velocidad real en m/s. El charco también es de cada tipo: tinte, onda, secado, expansión y viscosidad viajan con cada gota. Crea tantos tipos como quieras y elige cuál usar en 🌦️ Clima, desde api.weather.rainType(id) o desde una acción de Historia.'),
-      ...tRows,
-      el('div', { class: 'btn-row' },
-        button('＋ Nuevo tipo', () => {
-          let n = rainTypes.length + 1;
-          while (rainTypes.some((t) => t.id === 'tipo' + n)) n++;
-          rainTypes.push({ ...RAIN_MATERIAL_PRESETS.agua, id: 'tipo' + n, name: 'Lluvia ' + n, drops: 1, size: 1, dropSize: 0, stretched: true, stretch: 3, fallSpeed: 13, material: 'agua', texture: null, normalMap: null, emissiveMap: null, puddle: migratePuddle(RAIN_TYPES[0].puddle) });
-          setC('rainType', 'tipo' + n, true);
-          this.app.commit('Nuevo tipo de lluvia');
-          this.renderRight();
-        }, 'small'),
-        button('🗑 Quitar tipo', () => {
-          if (rainTypes.length <= 1) return;
-          const i = rainTypes.indexOf(selType);
-          rainTypes.splice(i, 1);
-          setC('rainType', rainTypes[Math.max(0, i - 1)].id, true);
-          this.app.commit('Quitar tipo de lluvia');
-          this.renderRight();
-        }, 'small')),
-    ));
+      w.wind ??= {};
+      R.append(section('🌬 Viento', { collapsible: true, open: true }, help("**Viento**\nAjustes del viento en el mundo.\n\n**Qué puedes hacer**\n- Configurar intensidad y dirección del viento.\n- Afectar elementos que respondan al viento (hierba, partículas, etc.).\n\n**Consejo**\nUn viento suave añade vida; valores altos pueden distraer o afectar la jugabilidad según el caso.", "assets/hints/world-wind.gif"),
+        row('Fuerza', slider(w.wind.strength ?? 0.25, (v, d) => { w.wind.strength = v; if (d) this.app.commit('Viento'); }, { min: 0, max: 2, step: 0.05 })),
+        row('Dirección (°)', slider(w.wind.dir ?? 45, (v, d) => { w.wind.dir = v; if (d) this.app.commit('Viento'); }, { min: 0, max: 360, step: 5 })),
+        row('Rachas', slider(w.wind.gusts ?? 0.5, (v, d) => { w.wind.gusts = v; if (d) this.app.commit('Viento'); }, { min: 0, max: 1, step: 0.05 }))));
+    } else if (this.rightTab === 'weather') {
+      const rainTypes = (w.rainTypes = migrateRainTypes(w.rainTypes, w.weather));
+      const snowTypes = (w.snowTypes = migrateSnowTypes(w.snowTypes, w.weather));
+      const cw = (w.weather = migrateWeather(w.weather));
+      cw.rainType ||= rainTypes[0]?.id || 'agua';
+      cw.snowType ||= snowTypes[0]?.id || 'copo';
+      const previewWeather = () => {
+        if (!this.env) return;
+        Object.assign(this.env.weather, { rain: cw.rain, snow: cw.snow, clouds: cw.clouds, sun: cw.sun, wind: cw.wind, haze: cw.haze, flash: 0, rainType: cw.rainType || 'agua', snowType: cw.snowType || 'copo' });
+        this.env.applyWeather?.();
+        if (this.weatherPreviewOn) this.weatherPreview?.set(migrateWeather(cw), 0.4);
+      };
+      const setC = (k, v, d) => { cw[k] = v; previewWeather(); if (d) this.app.commit('Clima'); };
+      const weatherNames = { despejado: 'Despejado', soleado: 'Soleado', nublado: 'Nublado', lluvia: 'Lluvia', tormenta: 'Tormenta', huracan: 'Huracán', niebla: 'Niebla', nevada: 'Nevada', ventisca: 'Ventisca' };
+      R.append(section('🌦️ Clima', help("**Clima**\nConfigura el clima del mundo.\n\n**Qué puedes hacer**\n- Seleccionar tipo de clima (despejado, lluvia, nieve, etc.).\n- Ajustar intensidad y comportamiento climático.\n\n**Consejo**\nEl clima impacta en visibilidad, ambientación y mecánicas; pruébalo junto con iluminación y materiales mojados/nieve.", "assets/hints/world-weather.gif"),
+        row('Preset', select([['', '— Elegir preset —'], ...Object.entries(WEATHER_PRESETS).map(([k]) => [k, weatherNames[k] || k])], '', (v) => {
+          if (!v) return;
+          Object.assign(cw, defaultWeather(), WEATHER_PRESETS[v]);
+          previewWeather(); this.app.commit('Clima'); this.renderRight();
+        })),
+        row('Lluvia', slider(cw.rain, (v, d) => setC('rain', v, d), { min: 0, max: 1, step: 0.05 })),
+        row('Charcos', slider(cw.puddles, (v, d) => setC('puddles', v, d), { min: 0, max: 1, step: 0.05 })),
+        row('Nevada (cantidad)', slider(cw.snow ?? 0, (v, d) => setC('snow', v, d), { min: 0, max: 1, step: 0.05 })),
+        row('Nublado', slider(cw.clouds, (v, d) => setC('clouds', v, d), { min: 0, max: 1, step: 0.05 })),
+        row('Sol', slider(cw.sun, (v, d) => setC('sun', v, d), { min: 0, max: 2, step: 0.05 })),
+        row('Viento', slider(cw.wind, (v, d) => setC('wind', v, d), { min: 0, max: 1, step: 0.05 })),
+        row('Dirección (°)', slider(cw.windDir, (v, d) => setC('windDir', v, d), { min: 0, max: 360, step: 5 })),
+        row('Rachas', slider(cw.gusts, (v, d) => setC('gusts', v, d), { min: 0, max: 2, step: 0.05 })),
+        row('Rayos', slider(cw.lightning, (v, d) => setC('lightning', v, d), { min: 0, max: 1, step: 0.05 })),
+        row('Niebla', slider(cw.haze, (v, d) => setC('haze', v, d), { min: 0, max: 1, step: 0.05 })),
+        row('Tipo de lluvia', select(rainTypes.map((x) => [x.id, x.name || x.id]), cw.rainType || rainTypes[0].id, (v) => { setC('rainType', v, true); this.renderRight(); })),
+        row('Tipo de nieve', select(snowTypes.map((x) => [x.id, x.name || x.id]), cw.snowType || snowTypes[0].id, (v) => { setC('snowType', v, true); this.renderRight(); })),
+        el('div', { class: 'btn-row' },
+          button(this.weatherPreviewOn ? '⏹ Detener preview' : '▶ Preview clima', () => {
+            if (this.weatherPreviewOn) this.stopWeatherPreview();
+            else this.startWeatherPreview(cw);
+            this.renderRight();
+          }, this.weatherPreviewOn ? 'active small' : 'primary small', 'Muestra lluvia, nieve, charcos, rayos, niebla y viento en la vista del editor'))));
 
-    // Tipos de copo: una sola configuración por tipo, igual que las gotas.
-    // En 🌦️ Clima solo se elige el tipo y la intensidad de la nevada.
-    const selSnow = snowTypes.find((t) => t.id === cw.snowType) || snowTypes[0];
-    const setS = (k, v, d = true) => { selSnow[k] = v; previewWeather(); if (d) this.app.commit('Tipo de nieve'); };
-    const setSP = (k, v, d = true) => {
-      selSnow.puddle = migratePuddle({ ...(selSnow.puddle || {}), [k]: v });
-      previewWeather(); if (d) this.app.commit('Charco del tipo de nieve');
-    };
-    if (showGlobal) R.append(section('❄️ Tipos de nieve', help("**Tipos de nieve**\nGestiona los tipos/presets de nieve disponibles.\n\n**Qué puedes hacer**\n- Elegir o configurar variantes de nieve.\n- Ajustar apariencia y acumulación según opciones disponibles.\n\n**Consejo**\nPrueba la nieve con distintas horas del día para comprobar legibilidad y contraste.", "assets/hints/world-snow-types.gif"),
-      hint('Aquí se configura TODO el copo: cantidad, tamaño real en metros, velocidad de caída, manto (acumulación, expansión, deshielo y altura), color, opacidad, textura y charco al derretirse. En 🌦️ Clima solo se elige este tipo y cuánto nieva. Cada copo es un cristal procedural de seis brazos; pinta la nieve donde aterriza (suelo, tejados y personajes), se extiende sin saltos y deja huellas hundidas con normal map procedural. El «charco al derretirse» es propio de cada tipo y solo aparece cuando deja de nevar. También se puede editar en partida con api.weather.snowType(id, { ... }).'),
-      row('Nombre', text(selSnow.name, (v) => setS('name', v))),
-      row('Cantidad de copos', num(selSnow.drops, (v) => setS('drops', Math.max(0, v)), { step: 0.1, min: 0 }), el('span', { class: 'hint' }, 'sin límite')),
-      row('Tamaño del copo (m)', num(selSnow.flakeSize ?? 0.014, (v) => setS('flakeSize', Math.max(0.002, Math.min(0.12, v))), { step: 0.001, min: 0.002, max: 0.12 })),
-      row('Velocidad de caída', slider(selSnow.fallSpeed ?? 1.2, (v, d) => setS('fallSpeed', v, d), { min: 0.05, max: 12, step: 0.05 })),
-      row('Acumulación', slider(selSnow.build ?? 1, (v, d) => setS('build', v, d), { min: 0, max: 5, step: 0.05 })),
-      row('Expansión de nieve', slider(selSnow.spread ?? 1, (v, d) => setS('spread', v, d), { min: 0, max: 5, step: 0.05 })),
-      row('Deshielo', slider(selSnow.melt ?? 1, (v, d) => setS('melt', v, d), { min: 0, max: 5, step: 0.05 })),
-      row('Altura del manto (m)', num(selSnow.height ?? 0.16, (v) => setS('height', Math.max(0.02, Math.min(0.4, v))), { step: 0.01, min: 0.02, max: 0.4 })),
-      row('Color del copo', color(selSnow.color || '#f7fbff', (v, d) => setS('color', v, d))),
-      row('Opacidad', slider(selSnow.opacity ?? 0.92, (v, d) => setS('opacity', v, d), { min: 0, max: 1, step: 0.05 })),
-      row('Textura (opcional)', button(selSnow.texture ? '🖼 ' + (this.project.assets?.[selSnow.texture]?.name || 'imagen') : 'Por defecto · Subir', () => this.pickImage((id) => { setS('texture', id); this.renderRight(); }), 'small'),
-        selSnow.texture ? button('Quitar', () => { setS('texture', null); this.renderRight(); }, 'small') : null),
-      ...puddleRows(migratePuddle(selSnow.puddle), setSP, 'Charco al derretirse'),
-      el('div', { class: 'btn-row' },
-        button('＋ Nuevo tipo', () => {
-          let n = snowTypes.length + 1;
-          while (snowTypes.some((t) => t.id === 'copo' + n)) n++;
-          const t = { ...SNOW_TYPES[0], id: 'copo' + n, name: 'Copo ' + n, puddle: migratePuddle(SNOW_TYPES[0].puddle) };
-          snowTypes.push(t);
-          setC('snowType', t.id, true);
-          this.app.commit('Nuevo tipo de nieve');
-          this.renderRight();
-        }, 'small'),
-        button('🗑 Quitar tipo', () => {
-          if (snowTypes.length <= 1) return;
-          const i = snowTypes.indexOf(selSnow);
-          snowTypes.splice(i, 1);
-          setC('snowType', snowTypes[Math.max(0, i - 1)].id, true);
-          this.app.commit('Quitar tipo de nieve');
-          this.renderRight();
-        }, 'small')),
-    ));
+      const puddleRows = (p, set, label) => [
+        row(`${label}: tinte`, color(p.tint || '#b7dbe8', (v, d) => set('tint', v, d))),
+        row(`${label}: onda`, slider(p.wave ?? 0.35, (v, d) => set('wave', v, d), { min: 0, max: 2, step: 0.05 })),
+        row(`${label}: vel. onda`, slider(p.waveSpeed ?? 0.85, (v, d) => set('waveSpeed', v, d), { min: 0.1, max: 3, step: 0.05 })),
+        row(`${label}: secado`, slider(p.dry ?? 1.5, (v, d) => set('dry', v, d), { min: 0, max: 3, step: 0.05 })),
+        row(`${label}: expansión`, slider(p.spread ?? 0.5, (v, d) => set('spread', v, d), { min: 0, max: 3, step: 0.05 })),
+        row(`${label}: viscosidad`, slider(p.viscosity ?? 0.8, (v, d) => set('viscosity', v, d), { min: 0, max: 2, step: 0.05 })),
+      ];
 
-    if (isTerrain || isCave) R.append(section('Generador de terreno', help("**Generador de terreno**\nGenera terreno proceduralmente con parámetros configurables.\n\n**Qué puedes hacer**\n- Ajustar parámetros de generación (altura, ruido, forma, etc.).\n- Generar una base de terreno rápidamente y luego editarla a mano.\n\n**Consejo**\nUsa el generador para crear la base y después refina con las herramientas de altura/material para darle intención de diseño.", "assets/hints/world-terrain-gen.gif"),
-      row('Tipo', select({ flat: 'Plano', hills: 'Colinas', island: 'Isla', mountains: 'Montañas', canyon: 'Cañón con río', sanborondon: 'Isla volcánica (San Borondón)' }, this.genKind, (v) => { this.genKind = v; })),
-      row('Semilla', num(this.genSeed, (v) => { this.genSeed = Math.round(v); }, { step: 1 })),
-      el('div', { class: 'btn-row' },
-        button('Generar', () => {
-          if (!confirm('Esto reemplaza todo el terreno actual. ¿Continuar?')) return;
-          generateTerrain(w, this.genKind, this.genSeed);
-          this.app.commit('Generar terreno');
-          this.refresh();
-        }, 'primary'),
-        button('🎲', () => { this.genSeed = Math.floor(Math.random() * 99999); this.renderRight(); }, '', 'Semilla aleatoria')),
-      hint('Después de cambiar el terreno puedes recolocar los objetos sobre el suelo:'),
-      button('Ajustar objetos al terreno', () => this.snapEntitiesToGround(), 'block')));
+      const selType = rainTypes.find((x) => x.id === cw.rainType) || rainTypes[0];
+      const setT = (k, v, d = true) => { selType[k] = v; previewWeather(); if (d) this.app.commit('Tipo de lluvia'); };
+      const setTP = (k, v, d = true) => { selType.puddle = migratePuddle({ ...(selType.puddle || {}), [k]: v }); previewWeather(); if (d) this.app.commit('Charco del tipo de lluvia'); };
+      const matNames = Object.fromEntries(Object.entries(RAIN_MATERIAL_PRESETS).map(([k, p]) => [k, p.name]));
+      const texRow = (label, key) => row(label,
+        button(selType[key] ? '🖼 ' + (this.project.assets?.[selType[key]]?.name || 'imagen') : 'Por defecto · Subir', () => this.pickImage((id) => { setT(key, id); this.renderRight(); }), 'small'),
+        selType[key] ? button('Quitar', () => { setT(key, null); this.renderRight(); }, 'small') : null);
+      R.append(section('🌧️ Tipos de lluvia', { collapsible: true, open: false, badge: selType.name }, help("**Tipos de lluvia**\nGestiona los tipos/presets de lluvia disponibles.\n\n**Qué puedes hacer**\n- Elegir o configurar variantes de lluvia.\n- Ajustar cómo se ve y se comporta la lluvia en la escena.\n\n**Consejo**\nCombina el tipo de lluvia con la intensidad del clima para conseguir el efecto deseado.", "assets/hints/world-rain-types.gif"),
+        row('Nombre', text(selType.name, (v) => setT('name', v))),
+        row('Cantidad de gotas', num(selType.drops, (v) => setT('drops', Math.max(0, v)), { step: 0.1, min: 0 })),
+        row('Tamaño gota (m)', num(selType.dropSize ?? 0, (v) => setT('dropSize', Math.max(0, v)), { step: 0.005, min: 0 })),
+        row('Factor de tamaño', num(selType.size, (v) => setT('size', v), { step: 0.05, min: 0.2, max: 4 })),
+        row('Billboard estirado', check(selType.stretched !== false, (v) => { setT('stretched', v); this.renderRight(); })),
+        ...(selType.stretched === false ? [] : [row('Estiramiento', slider(selType.stretch ?? 3, (v, d) => setT('stretch', v, d), { min: 0, max: 20, step: 0.1 }))]),
+        row('Velocidad caída', slider(selType.fallSpeed ?? 13, (v, d) => setT('fallSpeed', v, d), { min: 0.1, max: 60, step: 0.1 })),
+        row('Material', select(matNames, selType.material || 'agua', (v) => {
+          const p = RAIN_MATERIAL_PRESETS[v];
+          if (p) Object.assign(selType, { color: p.color, roughness: p.roughness, metalness: p.metalness, emissive: p.emissive, emissiveIntensity: p.emissiveIntensity, normalScale: p.normalScale, opacity: p.opacity });
+          setT('material', v); this.renderRight();
+        })),
+        row('Color de gota', color(selType.color, (v, d) => setT('color', v, d))),
+        texRow('Textura (color)', 'texture'),
+        texRow('Mapa de normales', 'normalMap'),
+        texRow('Textura de emisión', 'emissiveMap'),
+        row('Fuerza relieve', slider(selType.normalScale ?? 0.6, (v, d) => setT('normalScale', v, d), { min: 0, max: 3, step: 0.05 })),
+        row('Brillo (lisura)', slider(1 - (selType.roughness ?? 0.18), (v, d) => setT('roughness', +(1 - v).toFixed(3), d), { min: 0, max: 1, step: 0.01 })),
+        row('Dureza / metal', slider(selType.metalness ?? 0.05, (v, d) => setT('metalness', v, d), { min: 0, max: 1, step: 0.01 })),
+        row('Color de emisión', color(selType.emissive || '#000000', (v, d) => setT('emissive', v, d))),
+        row('Intensidad emisión', slider(selType.emissiveIntensity ?? 0, (v, d) => setT('emissiveIntensity', v, d), { min: 0, max: 10, step: 0.05 })),
+        row('Opacidad', slider(selType.opacity ?? 0.95, (v, d) => setT('opacity', v, d), { min: 0, max: 1, step: 0.05 })),
+        ...puddleRows(migratePuddle(selType.puddle), setTP, 'Charco'),
+        el('div', { class: 'btn-row' },
+          button('＋ Nuevo tipo', () => {
+            let n = rainTypes.length + 1;
+            while (rainTypes.some((x) => x.id === 'tipo' + n)) n++;
+            rainTypes.push({ ...RAIN_MATERIAL_PRESETS.agua, id: 'tipo' + n, name: 'Lluvia ' + n, drops: 1, size: 1, dropSize: 0, stretched: true, stretch: 3, fallSpeed: 13, material: 'agua', texture: null, normalMap: null, emissiveMap: null, puddle: migratePuddle(RAIN_TYPES[0].puddle) });
+            setC('rainType', 'tipo' + n, true);
+            this.app.commit('Nuevo tipo de lluvia');
+            this.renderRight();
+          }, 'small'),
+          button('🗑 Quitar tipo', () => {
+            if (rainTypes.length <= 1) return;
+            const i = rainTypes.indexOf(selType);
+            rainTypes.splice(i, 1);
+            setC('rainType', rainTypes[Math.max(0, i - 1)].id, true);
+            this.app.commit('Quitar tipo de lluvia');
+            this.renderRight();
+          }, 'small'))));
+
+      const selSnow = snowTypes.find((x) => x.id === cw.snowType) || snowTypes[0];
+      const setS = (k, v, d = true) => { selSnow[k] = v; previewWeather(); if (d) this.app.commit('Tipo de nieve'); };
+      const setSP = (k, v, d = true) => { selSnow.puddle = migratePuddle({ ...(selSnow.puddle || {}), [k]: v }); previewWeather(); if (d) this.app.commit('Charco del tipo de nieve'); };
+      R.append(section('❄️ Tipos de nieve', { collapsible: true, open: false, badge: selSnow.name }, help("**Tipos de nieve**\nGestiona los tipos/presets de nieve disponibles.\n\n**Qué puedes hacer**\n- Elegir o configurar variantes de nieve.\n- Ajustar apariencia y acumulación según opciones disponibles.\n\n**Consejo**\nPrueba la nieve con distintas horas del día para comprobar legibilidad y contraste.", "assets/hints/world-snow-types.gif"),
+        row('Nombre', text(selSnow.name, (v) => setS('name', v))),
+        row('Cantidad de copos', num(selSnow.drops, (v) => setS('drops', Math.max(0, v)), { step: 0.1, min: 0 })),
+        row('Tamaño del copo (m)', num(selSnow.flakeSize ?? 0.014, (v) => setS('flakeSize', Math.max(0.002, Math.min(0.12, v))), { step: 0.001, min: 0.002, max: 0.12 })),
+        row('Velocidad caída', slider(selSnow.fallSpeed ?? 1.2, (v, d) => setS('fallSpeed', v, d), { min: 0.05, max: 12, step: 0.05 })),
+        row('Acumulación', slider(selSnow.build ?? 1, (v, d) => setS('build', v, d), { min: 0, max: 5, step: 0.05 })),
+        row('Expansión nieve', slider(selSnow.spread ?? 1, (v, d) => setS('spread', v, d), { min: 0, max: 5, step: 0.05 })),
+        row('Deshielo', slider(selSnow.melt ?? 1, (v, d) => setS('melt', v, d), { min: 0, max: 5, step: 0.05 })),
+        row('Altura manto (m)', num(selSnow.height ?? 0.16, (v) => setS('height', Math.max(0.02, Math.min(0.4, v))), { step: 0.01, min: 0.02, max: 0.4 })),
+        row('Color del copo', color(selSnow.color || '#f7fbff', (v, d) => setS('color', v, d))),
+        row('Opacidad', slider(selSnow.opacity ?? 0.92, (v, d) => setS('opacity', v, d), { min: 0, max: 1, step: 0.05 })),
+        row('Textura (opcional)', button(selSnow.texture ? '🖼 ' + (this.project.assets?.[selSnow.texture]?.name || 'imagen') : 'Por defecto · Subir', () => this.pickImage((id) => { setS('texture', id); this.renderRight(); }), 'small'),
+          selSnow.texture ? button('Quitar', () => { setS('texture', null); this.renderRight(); }, 'small') : null),
+        ...puddleRows(migratePuddle(selSnow.puddle), setSP, 'Charco al derretirse'),
+        el('div', { class: 'btn-row' },
+          button('＋ Nuevo tipo', () => {
+            let n = snowTypes.length + 1;
+            while (snowTypes.some((x) => x.id === 'copo' + n)) n++;
+            const nt = { ...SNOW_TYPES[0], id: 'copo' + n, name: 'Copo ' + n, puddle: migratePuddle(SNOW_TYPES[0].puddle) };
+            snowTypes.push(nt);
+            setC('snowType', nt.id, true);
+            this.app.commit('Nuevo tipo de nieve');
+            this.renderRight();
+          }, 'small'),
+          button('🗑 Quitar tipo', () => {
+            if (snowTypes.length <= 1) return;
+            const i = snowTypes.indexOf(selSnow);
+            snowTypes.splice(i, 1);
+            setC('snowType', snowTypes[Math.max(0, i - 1)].id, true);
+            this.app.commit('Quitar tipo de nieve');
+            this.renderRight();
+          }, 'small'))));
+    } else {
+      R.append(...makeMapNodes());
+    }
+
     R.scrollTop = scrollTop;
     R.querySelectorAll('details').forEach((d) => {
       const k = d.dataset.key || d.querySelector('summary')?.textContent?.trim() || '';

@@ -19,7 +19,12 @@ export function physicsOf(ent) { return ent?.physics?.mode === 'dynamic' ? ent.p
 export const vehicleMass = (def) => def?.mass || VEH_MASS[def?.mode] || 1200;
 
 // temporales
-const _a = new V(), _b = new V(), _c = new V(), _q = new THREE.Quaternion();
+const _a = new V(), _b = new V(), _c = new V(), _d = new V(), _e = new V(), _q = new THREE.Quaternion(), _qi = new THREE.Quaternion();
+const _vp = new V(), _vt = new V(), _corr = new V(), _grN = new V();
+const _vA = new V(), _vB = new V(), _dl = new V(), _tmpJ = new V(), _tmpR = new V();
+const _ax = [new V(), new V(), new V()], _aA = [new V(), new V(), new V()];
+const _cp = new V(), _ps = new V(), _vb = new V(), _pn = new V(), _pr = new V(), _fwd = new V(), _dv = new V();
+const _vs = [new V(), new V(), new V()], _vvel = new V();
 const SIGNS = [[-1, -1, -1], [1, -1, -1], [-1, 1, -1], [1, 1, -1], [-1, -1, 1], [1, -1, 1], [-1, 1, 1], [1, 1, 1]];
 // puntos para el choque entre dos objetos: esquinas, mitades de aristas y centros de caras (un poco hacia dentro,
 // para que dos cajas apoyadas en el mismo suelo, con las caras a la misma altura, también se detecten)
@@ -72,10 +77,10 @@ class Body {
   }
   pointVel(r, out) { return out.crossVectors(this.w, r).add(this.v); }
   // resistencia a cambiar de velocidad en ese punto y dirección
-  kEff(r, n) { const t = this.iinv(_c.crossVectors(r, n), new V()); return this.invM + n.dot(t.cross(r)); }
+  kEff(r, n) { const t = this.iinv(_c.crossVectors(r, n), _d); return this.invM + n.dot(_e.crossVectors(t, r)); }
   impulse(J, r) {
     this.v.addScaledVector(J, this.invM);
-    if (r) this.w.add(this.iinv(_c.crossVectors(r, J), new V()));
+    if (r) this.w.add(this.iinv(_c.crossVectors(r, J), _d));
     this.wake();
   }
   wake() { this.sleep = false; this.still = 0; }
@@ -104,12 +109,15 @@ class Body {
     const l = _a.copy(p).sub(this.x).applyQuaternion(_q), he = this.he;
     const px = he.x + margin - Math.abs(l.x), py = he.y + margin - Math.abs(l.y), pz = he.z + margin - Math.abs(l.z);
     if (px <= 0 || py <= 0 || pz <= 0) return null;
-    const n = new V();
+    if (!this._inRes) this._inRes = { n: new V(), d: 0 };
+    const n = this._inRes.n;
     let d;
     if (px <= py && px <= pz) { n.set(Math.sign(l.x) || 1, 0, 0); d = px; }
     else if (py <= pz) { n.set(0, Math.sign(l.y) || 1, 0); d = py; }
     else { n.set(0, 0, Math.sign(l.z) || 1); d = pz; }
-    return { n: n.applyQuaternion(this.q), d };
+    n.applyQuaternion(this.q);
+    this._inRes.d = d;
+    return this._inRes;
   }
   sync() {
     const o = this.h.object;
@@ -122,6 +130,9 @@ export class Physics {
   constructor(game) {
     this.game = game;
     this.bodies = [];
+    this._awake = [];
+    this._pairsOut = [];
+    this._grRes = { y: 0, n: UP };
     for (const h of game.handles) { const cfg = physicsOf(h.data); if (cfg) this.add(h, cfg); }
   }
 
@@ -137,7 +148,7 @@ export class Physics {
   impulse(h, J, point = null) {
     const b = h?.body;
     if (!b) return;
-    b.impulse(J, point ? new V().subVectors(point, b.x) : null);
+    b.impulse(J, point ? _tmpR.subVectors(point, b.x) : null);
   }
 
   update(dt) {
@@ -148,19 +159,23 @@ export class Physics {
     this._player(dt);
     this._vehicle(dt);
     const n = dt > 0.05 ? 5 : dt > 0.022 ? 3 : 2, sdt = dt / n;
+    const awake = this._awake;
     for (let i = 0; i < n; i++) {
       // 1) fuerzas y contactos con el mundo, 2) contactos entre objetos, 3) se resuelven todos juntos, 4) se mueven
-      const awake = this.bodies.filter((b) => !b.sleep);
-      for (const b of awake) this._prepare(b, sdt);
+      awake.length = 0;
+      for (let bi = 0; bi < this.bodies.length; bi++) { const b = this.bodies[bi]; if (!b.sleep) { awake.push(b); this._prepare(b, sdt); } }
       const pairs = this._pairs();
-      const all = this.bodies.filter((b) => !b.sleep);
-      for (let it = 0; it < 6; it++) {
-        for (const b of all) this._solveStatic(b, it);
-        for (const c of pairs) this._solvePair(c, it);
+      if (pairs.length) {
+        awake.length = 0;
+        for (let bi = 0; bi < this.bodies.length; bi++) if (!this.bodies[bi].sleep) awake.push(this.bodies[bi]);
       }
-      for (const b of all) this._correct(b);
-      for (const c of pairs) this._correctPair(c);
-      for (const b of all) this._integrate(b, sdt);
+      for (let it = 0; it < 6; it++) {
+        for (let bi = 0; bi < awake.length; bi++) this._solveStatic(awake[bi], it);
+        for (let pi = 0; pi < pairs.length; pi++) this._solvePair(pairs[pi], it);
+      }
+      for (let bi = 0; bi < awake.length; bi++) this._correct(awake[bi]);
+      for (let pi = 0; pi < pairs.length; pi++) this._correctPair(pairs[pi]);
+      for (let bi = 0; bi < awake.length; bi++) this._integrate(awake[bi], sdt);
     }
     for (const b of this.bodies) {
       b.sync();
@@ -189,14 +204,17 @@ export class Physics {
         const f = clamp((s - c.y) / (2 * b.he.y), 0, 1);
         sub += f / 8;
         const F = 1000 * (b.volume / 8) * f * GRAVITY * dt;
-        b.impulse(new V(0, Math.min(F, b.mass * GRAVITY * dt * 3), 0), new V().subVectors(c, b.x));
+        _tmpJ.set(0, Math.min(F, b.mass * GRAVITY * dt * 3), 0);
+        _tmpR.subVectors(c, b.x);
+        b.impulse(_tmpJ, _tmpR);
       }
       if (sub > 0) { b.v.multiplyScalar(Math.exp(-2.2 * sub * dt)); b.w.multiplyScalar(Math.exp(-1.8 * sub * dt)); }
     }
-    const contacts = [];
+    const contacts = b.contacts || (b.contacts = []);
+    contacts.length = 0;
     for (const c of C) {
       const gr = this._ground(c.x, c.z, c.y + 0.6, h);
-      if (c.y < gr.y + 0.002) contacts.push({ p: c.clone(), n: gr.n, d: gr.y - c.y });
+      if (c.y < gr.y + 0.002) contacts.push({ p: c.clone(), n: gr.n.clone(), d: gr.y - c.y });
       // paredes: cajas de los objetos estáticos
       for (const col of g._colliders) {
         if (col.h === h || col.h.body) continue;
@@ -228,12 +246,13 @@ export class Physics {
       if (Math.abs(c.z) > this.half) contacts.push({ p: c.clone(), n: new V(0, 0, -Math.sign(c.z)), d: Math.abs(c.z) - this.half });
     }
     for (const c of contacts) { c.r = new V().subVectors(c.p, b.x); c.k = b.kEff(c.r, c.n); }
-    b.contacts = contacts;
   }
 
   _solveStatic(b, it) {
-    const vp = new V(), t = new V();
-    for (const c of b.contacts || []) {
+    const vp = _vp, t = _vt, list = b.contacts;
+    if (!list || !list.length) return;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
       b.pointVel(c.r, vp);
       const vn = vp.dot(c.n);
       if (vn >= 0) continue;
@@ -252,13 +271,14 @@ export class Physics {
       }
     }
   }
-  _apply(b, dir, j, r) { if (b.sleep) return; b.v.addScaledVector(dir, j * b.invM); b.w.add(b.iinv(_c.crossVectors(r, dir).multiplyScalar(j), new V())); }
+  _apply(b, dir, j, r) { if (b.sleep) return; b.v.addScaledVector(dir, j * b.invM); b.w.add(b.iinv(_c.crossVectors(r, dir).multiplyScalar(j), _d)); }
 
   // sacar de dentro (sin sumar dos veces lo mismo si varias esquinas empujan igual)
   _correct(b) {
-    const corr = new V();
-    for (const c of b.contacts || []) { const need = c.d - 0.004 - corr.dot(c.n); if (need > 0) corr.addScaledVector(c.n, need); }
-    if (corr.length() > 0.4) corr.setLength(0.4);
+    const corr = _corr.set(0, 0, 0);
+    const list = b.contacts;
+    if (list) for (let i = 0; i < list.length; i++) { const c = list[i]; const need = c.d - 0.004 - corr.dot(c.n); if (need > 0) corr.addScaledVector(c.n, need); }
+    if (corr.lengthSq() > 0.16) corr.setLength(0.4);
     b.x.addScaledVector(corr, 0.8);
     this._impact(b, b.impactMax || 0);
   }
@@ -305,14 +325,16 @@ export class Physics {
     let n = UP;
     if (fromTerrain) {
       const e = 0.5;
-      n = new V(T.heightAt(x - e, z) - T.heightAt(x + e, z), 2 * e, T.heightAt(x, z - e) - T.heightAt(x, z + e)).normalize();
+      n = _grN.set(T.heightAt(x - e, z) - T.heightAt(x + e, z), 2 * e, T.heightAt(x, z - e) - T.heightAt(x, z + e)).normalize();
     }
-    return { y, n };
+    this._grRes.y = y; this._grRes.n = n;
+    return this._grRes;
   }
 
   // ---------- objetos dinámicos entre sí ----------
   _pairs() {
-    const B = this.bodies, out = [];
+    const B = this.bodies, out = this._pairsOut;
+    out.length = 0;
     for (let i = 0; i < B.length; i++) {
       const a = B[i];
       for (let j = i + 1; j < B.length; j++) {
@@ -325,8 +347,8 @@ export class Physics {
         if (out.length > n0) {
           a.touching = b.touching = true;
           // lo que estaba quieto solo se despierta si el otro llega con fuerza; si no, hace de suelo firme
-          const fast = (x) => x.v.lengthSq() > 0.16 || x.w.lengthSq() > 0.25;
-          for (const [x, o] of [[a, b], [b, a]]) if (x.sleep && !o.sleep && fast(o)) { x.wake(); x.contacts = []; x.impactMax = 0; }
+          if (a.sleep && !b.sleep && (b.v.lengthSq() > 0.16 || b.w.lengthSq() > 0.25)) { a.wake(); if (a.contacts) a.contacts.length = 0; a.impactMax = 0; }
+          if (b.sleep && !a.sleep && (a.v.lengthSq() > 0.16 || a.w.lengthSq() > 0.25)) { b.wake(); if (b.contacts) b.contacts.length = 0; b.impactMax = 0; }
           // los puntos de una misma pareja se reparten la corrección
           const k = out.length - n0;
           for (let q = n0; q < out.length; q++) out[q].shareN = k;
@@ -338,25 +360,24 @@ export class Physics {
 
   // puntos de A metidos en B → contactos
   _boxBox(A, B, out) {
-    // cara de B por la que se tocan: el eje de B en el que más se separan los centros
-    // (respecto a lo que miden los dos en ese eje). Así una caja encima de otra se apoya, no resbala de lado.
-    const qi = B.q.clone().invert();
-    const dl = new V().subVectors(A.x, B.x).applyQuaternion(qi);
-    const ax = [new V(1, 0, 0), new V(0, 1, 0), new V(0, 0, 1)].map((e) => e.applyQuaternion(B.q));
-    const aA = [new V(A.he.x, 0, 0), new V(0, A.he.y, 0), new V(0, 0, A.he.z)].map((e) => e.applyQuaternion(A.q));
+    const qi = _qi.copy(B.q).invert();
+    const dl = _dl.subVectors(A.x, B.x).applyQuaternion(qi);
+    _ax[0].set(1, 0, 0).applyQuaternion(B.q); _ax[1].set(0, 1, 0).applyQuaternion(B.q); _ax[2].set(0, 0, 1).applyQuaternion(B.q);
+    _aA[0].set(A.he.x, 0, 0).applyQuaternion(A.q); _aA[1].set(0, A.he.y, 0).applyQuaternion(A.q); _aA[2].set(0, 0, A.he.z).applyQuaternion(A.q);
     let k = 0, best = -1;
     for (let i = 0; i < 3; i++) {
-      const extA = Math.abs(aA[0].dot(ax[i])) + Math.abs(aA[1].dot(ax[i])) + Math.abs(aA[2].dot(ax[i]));
+      const extA = Math.abs(_aA[0].dot(_ax[i])) + Math.abs(_aA[1].dot(_ax[i])) + Math.abs(_aA[2].dot(_ax[i]));
       const r = Math.abs(dl.getComponent(i)) / (B.he.getComponent(i) + extA);
       if (r > best) { best = r; k = i; }
     }
     const sg = Math.sign(dl.getComponent(k)) || 1, hk = B.he.getComponent(k);
-    const n = ax[k].multiplyScalar(sg);                       // de B hacia A
+    const nBase = _ax[k].multiplyScalar(sg);                       // de B hacia A
     for (const c of A.pairPoints()) {
       if (!B.inside(c, 0.002)) continue;
       const l = _b.copy(c).sub(B.x).applyQuaternion(qi);
       const d = hk - sg * l.getComponent(k);
       if (d <= -0.002) continue;
+      const n = nBase.clone();
       const ra = new V().subVectors(c, A.x), rb = new V().subVectors(c, B.x);
       out.push({ A, B, n, d: Math.min(d, 0.3), ra, rb, k: (A.sleep ? 0 : A.kEff(ra, n)) + (B.sleep ? 0 : B.kEff(rb, n)) });
     }
@@ -364,13 +385,12 @@ export class Physics {
 
   _solvePair(c, it) {
     const { A, B, n, ra, rb } = c;
-    const vA = new V(), vB = new V();
-    const rel = A.pointVel(ra, vA).sub(B.pointVel(rb, vB)).dot(n);
+    const rel = A.pointVel(ra, _vA).sub(B.pointVel(rb, _vB)).dot(n);
     if (rel >= 0 || c.k <= 0) return;
     const e = it === 0 && rel < -2 ? Math.min(A.e, B.e) : 0;
     const j = -(1 + e) * rel / c.k;
     this._apply(A, n, j, ra); this._apply(B, n, -j, rb);
-    const t = A.pointVel(ra, vA).sub(B.pointVel(rb, vB));
+    const t = A.pointVel(ra, _vA).sub(B.pointVel(rb, _vB));
     t.addScaledVector(n, -t.dot(n));
     const vt = t.length();
     if (vt > 1e-4) {
@@ -410,7 +430,7 @@ export class Physics {
     if (!p || g.vehicles?.driving || g.vehicles?.leaving) return;
     const mv = p.moveVel;
     if (!mv || mv.lengthSq() < 0.05) return;
-    const cp = new V(), s = new V(), vb = new V();
+    const cp = _cp, s = _ps, vb = _vb;
     for (const b of this.bodies) {
       const dx = b.x.x - p.pos.x, dz = b.x.z - p.pos.z;
       if (dx * dx + dz * dz > (b.R + p.radius + 0.4) ** 2) continue;
@@ -419,15 +439,15 @@ export class Physics {
       if (cp.y >= p.pos.y + p.height || cp.y < p.pos.y + 0.12) continue;   // está encima o debajo
       const hx = cp.x - p.pos.x, hz = cp.z - p.pos.z, hd = Math.hypot(hx, hz);
       if (hd > p.radius + 0.25) continue;
-      const n = hd > 1e-3 ? new V(hx / hd, 0, hz / hd) : new V(mv.x, 0, mv.z).normalize();
+      const n = hd > 1e-3 ? _pn.set(hx / hd, 0, hz / hd) : _pn.set(mv.x, 0, mv.z).normalize();
       const want = mv.x * n.x + mv.z * n.z;
       if (want <= 0.2) continue;
-      const r = new V().subVectors(cp, b.x);
+      const r = _pr.subVectors(cp, b.x);
       const rel = want - b.pointVel(r, vb).dot(n);
       if (rel <= 0) continue;
       // fuerza de una persona: lo ligero sale disparado, lo pesado apenas se mueve
       const j = Math.min(rel / b.kEff(r, n), 2200 * dt);
-      b.impulse(n.multiplyScalar(j), r);
+      b.impulse(_tmpJ.copy(n).multiplyScalar(j), r);
     }
   }
 
@@ -436,26 +456,30 @@ export class Physics {
     const g = this.game, a = g.vehicles?.active;
     if (!a) { this._vlp = null; return; }
     const o = a.h.object, pos = o.position;
-    const vel = this._vlp ? new V().subVectors(pos, this._vlp).divideScalar(Math.max(dt, 1e-4)) : new V();
+    const vel = this._vlp ? _vvel.subVectors(pos, this._vlp).divideScalar(Math.max(dt, 1e-4)) : _vvel.set(0, 0, 0);
     (this._vlp ??= new V()).copy(pos);
     if (vel.lengthSq() < 0.25) return;
     const mveh = vehicleMass(a.def), rad = a.def.radius || 2;
     const rv = clamp(rad * 0.5, 0.7, 1.6);
-    const fwd = new V(Math.sin(a.yaw), 0, Math.cos(a.yaw));
-    const samples = [-0.55, 0, 0.55].map((k) => pos.clone().addScaledVector(fwd, rad * k).add(new V(0, Math.min(1.2, a.def.camHeight * 0.35 || 0.8), 0)));
-    const cp = new V(), vb = new V();
+    const fwd = _fwd.set(Math.sin(a.yaw), 0, Math.cos(a.yaw));
+    const hy = Math.min(1.2, a.def.camHeight * 0.35 || 0.8);
+    _vs[0].copy(pos).addScaledVector(fwd, rad * -0.55); _vs[0].y += hy;
+    _vs[1].copy(pos); _vs[1].y += hy;
+    _vs[2].copy(pos).addScaledVector(fwd, rad * 0.55); _vs[2].y += hy;
+    const cp = _cp, vb = _vb;
     for (const b of this.bodies) {
-      if (b.x.distanceTo(pos) > b.R + rad + 1) continue;
-      for (const s of samples) {
+      if (b.x.distanceToSquared(pos) > (b.R + rad + 1) ** 2) continue;
+      for (let si = 0; si < 3; si++) {
+        const s = _vs[si];
         b.closest(s, cp);
-        const dv = new V().subVectors(cp, s), d = dv.length();
+        const dv = _dv.subVectors(cp, s), d = dv.length();
         if (d >= rv) continue;
-        const n = d > 1e-3 ? dv.divideScalar(d) : fwd.clone();
-        const r = new V().subVectors(cp, b.x);
+        const n = d > 1e-3 ? _pn.copy(dv).divideScalar(d) : _pn.copy(fwd);
+        const r = _pr.subVectors(cp, b.x);
         const rel = vel.dot(n) - b.pointVel(r, vb).dot(n);
         if (rel > 0) {
           const j = rel * (1 + b.e * 0.5) / (b.kEff(r, n) + 1 / mveh);
-          b.impulse(n.clone().multiplyScalar(j), r);
+          b.impulse(_tmpJ.copy(n).multiplyScalar(j), r);
           // el vehículo pierde lo que le ha dado
           const loss = (j / mveh) * Math.max(0, n.dot(fwd));
           a.speed -= Math.sign(a.speed || 1) * loss;
