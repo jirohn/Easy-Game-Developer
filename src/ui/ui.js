@@ -304,7 +304,10 @@ const COLLAPSE_STATE = new Map();
 
 export const section = (title, ...children) => {
   let opts = null;
-  if (children[0] && typeof children[0] === 'object' && !children[0].nodeType && !Array.isArray(children[0]) && !children[0].__help) {
+  if (title && typeof title === 'object' && !title.nodeType) {
+    opts = title;
+    title = opts.title ?? '';
+  } else if (children[0] && typeof children[0] === 'object' && !children[0].nodeType && !Array.isArray(children[0]) && !children[0].__help) {
     opts = children.shift();
   }
   let cfg = opts?.help || null;
