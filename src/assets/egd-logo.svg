@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" width="640" height="640" aria-label="Logo EGD">
+  <defs>
+    <filter id="sombra" x="-30%" y="-30%" width="160%" height="180%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#03060c" flood-opacity=".65"/>
+    </filter>
+  </defs>
+  <g filter="url(#sombra)">
+    <!-- E · rojo · al fondo -->
+    <g transform="translate(105 160) rotate(-6)" fill="#FF3B4E" stroke="#071018" stroke-width="7" stroke-linejoin="round" paint-order="stroke fill">
+      <path d="M10 0 H148 Q158 0 158 10 V38 Q158 48 148 48 H58 Q48 48 48 58 V91 Q48 101 58 101 H122 Q132 101 132 111 V139 Q132 149 122 149 H58 Q48 149 48 159 V192 Q48 202 58 202 H148 Q158 202 158 212 V240 Q158 250 148 250 H10 Q0 250 0 240 V10 Q0 0 10 0 Z"/>
+    </g>
+
+    <!-- G · verde · en medio -->
+    <g transform="translate(205 215) rotate(2)">
+      <g fill="none" stroke="#071018" stroke-width="60" stroke-linecap="butt" stroke-dasharray="425 90.2" stroke-dashoffset="470">
+        <circle cx="0" cy="0" r="82"/>
+      </g>
+      <g fill="#071018" stroke="none">
+        <rect x="20" y="-26" width="92" height="52" rx="12"/>
+        <rect x="62" y="-26" width="48" height="80" rx="12"/>
+      </g>
+      <g fill="none" stroke="#00D98A" stroke-width="44" stroke-linecap="butt" stroke-dasharray="425 90.2" stroke-dashoffset="470">
+        <circle cx="0" cy="0" r="82"/>
+      </g>
+      <g fill="#00D98A" stroke="none">
+        <rect x="22" y="-22" width="84" height="44" rx="10"/>
+        <rect x="64" y="-22" width="42" height="72" rx="10"/>
+      </g>
+    </g>
+
+    <!-- D · azul · delante del todo -->
+    <g transform="translate(290 255) rotate(6)" fill="#3D7BFF" stroke="#071018" stroke-width="7" stroke-linejoin="round" paint-order="stroke fill">
+      <path fill-rule="evenodd" d="M0 0 H95 A130 130 0 0 1 95 260 H0 Z M45 45 H95 A85 85 0 0 1 95 215 H45 Z"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Easy Game Developer</title>
+  <style>
+    :root { --bg:#101217; --panel:#171a21; --panel2:#1d212b; --line:#2a2f3a; --text:#e8eaef; --muted:#98a1b3; --accent:#e8b45e; --accent2:#4fd1ff; }
+    * { box-sizing: border-box; }
+    html, body { margin:0; width:100%; height:100%; overflow:hidden; background:var(--bg); color:var(--text); font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+    body { display:flex; flex-direction:column; }
+    .splash { flex:0 0 auto; width:100%; background:#101217; -webkit-app-region: drag; line-height:0; position:relative; }
+    .splash > img { width:100%; height:auto; display:block; aspect-ratio: 1376 / 396; object-fit: fill; }
+    /* versión real sobre la ilustración (tapa el «1.0 Alpha» que trae pintado el dibujo) */
+    .art-ver { position:absolute; left:10.6%; top:69.2%; width:27.6%; height:23.5%; display:flex; align-items:center; justify-content:center; border-radius:14px; background:rgba(8,11,18,.9); box-shadow:0 0 22px 12px rgba(8,11,18,.85); line-height:1; font-family:'Segoe UI',system-ui,sans-serif; font-weight:800; font-size:clamp(14px,3.3vw,46px); letter-spacing:.04em; background-clip:padding-box; z-index:1; pointer-events:none; }
+    .art-ver span { background:linear-gradient(180deg,#fff2d6 0%,#f0cf98 55%,#c9965a 100%); -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 2px 0 rgba(0,0,0,.65)); }
+    .nir-wrap { position:absolute; right:14px; bottom:12px; height:68px; width:auto; z-index:2; opacity:0; transform: translateY(10px) scale(.7) rotate(-360deg); transform-origin:center center; filter: drop-shadow(0 2px 8px rgba(0,0,0,.55)); pointer-events:auto; cursor:default; }
+    .nir-wrap.enter { will-change: transform, opacity; animation: nir-spin 1600ms cubic-bezier(.22,1,.36,1) 0ms forwards, nir-fade 700ms ease-out 0ms forwards; }
+    .nir-wrap .nir-logo { height:68px; width:auto; max-width:none; display:block; aspect-ratio:auto; object-fit:contain; }
+    /* destello suave detrás del logo: llega al máximo con el tono alto del sonido (1,2 s) */
+    .nir-wrap::after { content:''; position:absolute; inset:-35%; border-radius:50%; background:radial-gradient(closest-side, rgba(255,214,140,.55), rgba(232,180,94,.18) 55%, rgba(232,180,94,0) 100%); opacity:0; pointer-events:none; z-index:-1; will-change: opacity; }
+    .nir-wrap.enter::after { animation: nir-glow 1600ms linear 0ms forwards; }
+    /* un único giro continuo (una sola curva, sin tramos) que frena poco a poco hasta su sitio */
+    @keyframes nir-spin {
+      from { transform: translateY(10px) scale(.7) rotate(-360deg); }
+      to   { transform: translateY(0) scale(1) rotate(0deg); }
+    }
+    @keyframes nir-fade { from { opacity:0; } to { opacity:1; } }
+    @keyframes nir-glow {
+      0%   { opacity:0; }
+      55%  { opacity:.25; }
+      75%  { opacity:1; }
+      100% { opacity:0; }
+    }
+    .panel { flex:1 1 auto; min-height:0; background:linear-gradient(180deg, rgba(23,26,33,.98), rgba(23,26,33,1)); border-top:1px solid var(--line); padding:14px 16px; display:flex; flex-direction:column; gap:12px; opacity:0; transform:translateY(-10px); transition:opacity .35s ease, transform .35s cubic-bezier(.2,.9,.2,1); -webkit-app-region: no-drag; }
+    .panel.open { opacity:1; transform:translateY(0); }
+    .head { display:flex; align-items:center; gap:10px; }
+    .logo-stack { display:flex; flex-direction:column; align-items:center; line-height:1; gap:2px; flex:0 0 auto; }
+    .logo-stack .ver { font-size:10px; font-weight:700; letter-spacing:.06em; color:#e8c48a; white-space:nowrap; }
+    .head .logo { height: 28px; width: auto; max-width: 150px; flex: 0 0 auto; display: block; object-fit: contain; }
+    .head .title { font-weight:700; font-size:14px; letter-spacing:.02em; }
+    .head .sub { color:var(--muted); font-size:12px; }
+    .head .spacer { flex:1; }
+    .content { overflow:auto; display:flex; flex-direction:column; gap:14px; padding-right:2px; min-height:0; flex:1 1 auto; }
+    .section h3 { margin:0 0 8px; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); display:flex; align-items:center; gap:8px; }
+    .section h3::after { content:''; flex:1; height:1px; background:var(--line); }
+    .templates { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
+    .tpl, .proj, .btn { font:inherit; color:var(--text); background:var(--panel2); border:1px solid var(--line); border-radius:10px; cursor:pointer; }
+    .tpl { text-align:left; padding:12px; display:flex; flex-direction:column; gap:4px; min-height:74px; }
+    .tpl:hover, .proj:hover, .btn:hover { border-color:#445066; background:#232836; }
+    .tpl b { font-size:13px; }
+    .tpl span { color:var(--muted); font-size:12px; line-height:1.4; }
+    .projects { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px,1fr)); gap:8px; }
+    .proj { text-align:left; padding:0; overflow:hidden; display:flex; flex-direction:column; }
+    .proj .thumb { width:100%; aspect-ratio:16/9; object-fit:cover; display:block; background:#0f1218; }
+    .proj .noimg { width:100%; aspect-ratio:16/9; display:grid; place-items:center; color:#556; font-size:28px; background:#0f1218; }
+    .proj .meta { padding:8px 10px; display:flex; flex-direction:column; gap:2px; }
+    .proj b { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .proj span { color:var(--muted); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .empty { color:var(--muted); font-size:12px; padding:10px 0; }
+    .footer { display:flex; gap:8px; align-items:center; padding-top:2px; }
+    .spacer { flex:1; }
+    .btn { padding:8px 12px; border-radius:8px; font-size:12px; }
+    .btn.primary { background:#2b313d; }
+    .modal { position:absolute; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; padding:20px; z-index:10; -webkit-app-region:no-drag; }
+    .modal.show { display:flex; }
+    .modal-card { width:min(560px,100%); max-height:100%; overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; box-shadow:0 20px 60px rgba(0,0,0,.45); }
+    .modal-card h2 { margin:0 0 10px; font-size:18px; }
+    .modal-card p, .modal-card li { color:var(--muted); line-height:1.6; font-size:13px; }
+    .modal-card ul { margin:8px 0 0 18px; padding:0; }
+    .modal-actions { display:flex; justify-content:flex-end; margin-top:14px; }
+    ::-webkit-scrollbar { width:10px; height:10px; }
+    ::-webkit-scrollbar-thumb { background:#2f3440; border-radius:6px; border:2px solid transparent; background-clip:padding-box; }
+  </style>
+</head>
+<body>
+  <div class="splash"><img src="egd-splash.jpg" alt="Easy Game Developer"><div class="art-ver"><span id="art-ver">Alpha</span></div><div class="nir-wrap" id="nir-wrap"><img class="nir-logo" src="nir-logo.png" alt="Nerds in Room"></div></div>
+
+  <div class="panel" id="panel">
+    <div class="head">
+      <div class="logo-stack"><img class="logo" src="egd-logo.png" alt="EGD"><span class="ver" id="egd-ver"></span></div>
+      <div>
+        <div class="title">Easy Game Developer</div>
+        <div class="sub" id="launcher-sub">Cargando entorno 3D…</div>
+      </div>
+      <div class="spacer"></div>
+    </div>
+
+    <div class="content">
+      <div class="section">
+        <h3>Crear nuevo</h3>
+        <div class="templates">
+          <button class="tpl" data-template="empty"><b>📄 Proyecto vacío</b><span>Terreno plano y un punto de inicio. Para empezar desde cero.</span></button>
+          <button class="tpl" data-template="demo"><b>🏝️ Isla de ejemplo</b><span>Nivel pequeño con monedas, llave, puerta, enemigo y meta.</span></button>
+          <button class="tpl" data-template="sanborondon"><b>🌋 Isla de San Borondón</b><span>Isla volcánica con pueblo canario, ermita, torre, barranco y muelle.</span></button>
+        </div>
+      </div>
+      <div class="section">
+        <h3>Proyectos recientes</h3>
+        <div class="projects" id="projects"><div class="empty">Cargando proyectos…</div></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <button class="btn" id="btn-help">Ayuda</button>
+      <button class="btn" id="btn-about">Acerca de</button>
+      <div class="spacer"></div>
+      <button class="btn" id="btn-browse" title="Abre un juego .egdg (o un proyecto .json antiguo) de cualquier carpeta">📂 Cargar desde carpeta…</button>
+      <button class="btn primary" id="btn-close">Cerrar</button>
+    </div>
+  </div>
+
+  <div class="modal" id="modal">
+    <div class="modal-card">
+      <h2 id="modal-title"></h2>
+      <div id="modal-body"></div>
+      <div class="modal-actions"><button class="btn primary" id="modal-ok">Aceptar</button></div>
+    </div>
+  </div>
+
+  <script>
+    // versión bajo el logo (la de verdad, no una escrita en la imagen)
+    (async () => { try { const a = await window.egd?.launcher?.about?.(); if (a?.version) { document.getElementById('egd-ver').textContent = 'v' + a.version + ' Alpha'; document.getElementById('art-ver').textContent = 'v' + a.version + ' Alpha'; } } catch {} })();
+    const panel = document.getElementById('panel');
+    const projectsEl = document.getElementById('projects');
+    const modal = document.getElementById('modal');
+    const modalTitle = document.getElementById('modal-title');
+    const modalBody = document.getElementById('modal-body');
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    const when = (t) => { try { return new Date(t).toLocaleDateString('es-ES', { day:'numeric', month:'short', year:'numeric' }); } catch { return ''; } };
+    const openModal = (title, html) => { modalTitle.textContent = title; modalBody.innerHTML = html; modal.classList.add('show'); };
+    const closeModal = () => modal.classList.remove('show');
+    document.getElementById('modal-ok').onclick = closeModal;
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+    async function choose(choice) {
+      try { await window.egd.launcher.choose(choice); } catch (e) { console.error(e); }
+    }
+
+    document.querySelectorAll('[data-template]').forEach((btn) => {
+      btn.onclick = () => choose({ template: btn.dataset.template });
+    });
+    document.getElementById('btn-close').onclick = () => choose({ dismiss: true });
+    document.getElementById('btn-browse').onclick = () => choose({ browse: true });
+
+    document.getElementById('btn-about').onclick = async () => {
+      try {
+        const a = await window.egd.launcher.about();
+        openModal('Acerca de', `<p><b>${esc(a.name)}</b></p><p>Versión: ${esc(a.version)}</p><p>Electron: ${esc(a.electron)} · Chrome: ${esc(a.chrome)} · Node: ${esc(a.node)}</p><p>Easy Game Developer es un entorno para crear juegos de forma visual y con ayuda de IA.</p>`);
+      } catch {
+        openModal('Acerca de', '<p>Easy Game Developer</p>');
+      }
+    };
+
+    document.getElementById('btn-help').onclick = () => {
+      openModal('Ayuda', `<p>Desde esta pantalla puedes empezar rápido:</p><ul><li><b>Plantillas</b>: crea un proyecto nuevo con una base lista.</li><li><b>Proyectos recientes</b>: abre un juego guardado (<code>.egdg</code>) en la carpeta <code>proyectos</code> o abierto hace poco.</li><li><b>Cargar desde carpeta</b>: abre un <code>.egdg</code> (o un proyecto <code>.json</code> antiguo) de cualquier sitio.</li><li><b>Cerrar</b>: entra al editor con el último estado/autoguardado.</li></ul><p>Dentro del editor: <b>Ctrl+S</b> guarda, <b>F5</b> juega, y el menú de archivo permite abrir, exportar y configurar.</p>`);
+    };
+
+    async function loadProjects() {
+      try {
+        const list = await window.egd.projects.list();
+        if (!list.length) {
+          projectsEl.innerHTML = '<div class="empty">Todavía no hay proyectos guardados. Guarda uno desde el editor y aparecerá aquí.</div>';
+          return;
+        }
+        projectsEl.innerHTML = list.map((p) => `
+          <button class="proj" data-file="${esc(p.file)}" title="${esc(p.file)}">
+            ${p.thumb ? `<img class="thumb" src="${p.thumb}" alt="">` : '<div class="noimg">🗂</div>'}
+            <div class="meta"><b>${esc(p.name)}</b><span>${when(p.date)} · ${(p.size / 1048576).toFixed(1)} MB${p.legacy ? ' · JSON' : ''}</span></div>
+          </button>`).join('');
+        projectsEl.querySelectorAll('[data-file]').forEach((btn) => {
+          btn.onclick = () => choose({ file: btn.dataset.file });
+        });
+      } catch (e) {
+        projectsEl.innerHTML = '<div class="empty">No se pudieron cargar los proyectos recientes.</div>';
+      }
+    }
+
+    loadProjects();
+    const openPanel = () => {
+      const sub = document.getElementById('launcher-sub');
+      if (sub) sub.textContent = 'Proyectos recientes y plantillas';
+      panel.classList.add('open');
+    };
+    if (window.egd?.launcher?.onOpen) window.egd.launcher.onOpen(openPanel);
+    else setTimeout(openPanel, 1200);
+
+    // NIR logo: animación sincronizada con el sonido de presentación (acorde que sube de tono)
+    function makeImpulse(ctx, seconds, decay) {
+      const rate = ctx.sampleRate;
+      const len = Math.floor(rate * seconds);
+      const buf = ctx.createBuffer(2, len, rate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        let lp = 0;
+        for (let i = 0; i < len; i++) {
+          const t = i / len;
+          const white = Math.random() * 2 - 1;
+          lp += (white - lp) * 0.12;              // ruido más filtrado -> cola oscura y suave
+          d[i] = lp * Math.pow(1 - t, decay) * 0.5;
+        }
+        const er = Math.floor(rate * 0.08);        // primeras reflexiones (sensación de sala)
+        for (let i = 0; i < er; i++) {
+          const t = i / er;
+          d[i] += (Math.random() * 2 - 1) * Math.pow(1 - t, 2.6) * 0.38;
+        }
+      }
+      return buf;
+    }
+
+    // Sonido de presentación «minimal ascendente»: un acorde suave (La mayor con 9ª) que sube de tono en dos
+    // escalones mientras se abre su brillo, con un soplo de aire que acompaña la subida; al llegar (1,2 s) se
+    // asienta con un destello muy leve y se apaga despacio. El logo NIR sigue exactamente esos tiempos.
+    const RISE1 = 0.75, RISE2_START = 0.85, LAND = 1.2;
+    function playGbChime() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        const now = ctx.currentTime + 0.03;
+        const END = 4.2;
+
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -20; comp.knee.value = 24; comp.ratio.value = 3;
+        comp.connect(ctx.destination);
+        const mix = ctx.createGain(); mix.gain.value = 2.6;
+        mix.connect(comp);
+        // reverb suave (espacio, sin «sala de aeropuerto»)
+        const conv = ctx.createConvolver(); conv.buffer = makeImpulse(ctx, 3.5, 2.8);
+        const wet = ctx.createGain(); wet.gain.value = 0.35;
+        mix.connect(conv); conv.connect(wet); wet.connect(comp);
+        const pan = (v) => { const p = ctx.createStereoPanner(); p.pan.value = v; return p; };
+        const semi = (n) => Math.pow(2, n / 12);
+
+        // ---- acorde que sube de tono en dos escalones ----
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.6;
+        lp.frequency.setValueAtTime(420, now);
+        lp.frequency.linearRampToValueAtTime(1300, now + RISE1);
+        lp.frequency.setValueAtTime(1300, now + RISE2_START);
+        lp.frequency.linearRampToValueAtTime(2600, now + LAND);
+        lp.frequency.linearRampToValueAtTime(800, now + END - 0.4);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.22, now + 0.5);
+        g.gain.linearRampToValueAtTime(0.3, now + LAND);
+        g.gain.setValueAtTime(0.3, now + LAND + 0.5);
+        g.gain.linearRampToValueAtTime(0.0001, now + END);
+        lp.connect(g); g.connect(mix);
+        // La3 Do#4 Mi4 Sol#4 Si4: empieza una 5ª justa por debajo, sube 5 semitonos, respira y sube los 2 últimos
+        [220.0, 277.18, 329.63, 415.3, 493.88].forEach((f, i) => [-6, 6].forEach((c) => {
+          const o = ctx.createOscillator(); o.type = 'triangle';
+          o.frequency.setValueAtTime(f * semi(-7), now);
+          o.frequency.exponentialRampToValueAtTime(f * semi(-2), now + RISE1);
+          o.frequency.setValueAtTime(f * semi(-2), now + RISE2_START);
+          o.frequency.exponentialRampToValueAtTime(f, now + LAND);
+          o.detune.value = c;
+          const og = ctx.createGain(); og.gain.value = 0.11;
+          const pp = pan((i - 2) * 0.25 + c / 30);
+          o.connect(og); og.connect(pp); pp.connect(lp);
+          o.start(now); o.stop(now + END + 0.1);
+        }));
+
+        // ---- aire que acompaña la subida ----
+        const len = Math.floor(ctx.sampleRate * 3);
+        const nb = ctx.createBuffer(2, len, ctx.sampleRate);
+        for (let c = 0; c < 2; c++) { const d = nb.getChannelData(c); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; }
+        const air = ctx.createBufferSource(); air.buffer = nb;
+        const hp = ctx.createBiquadFilter(); hp.type = 'highpass';
+        hp.frequency.setValueAtTime(2500, now); hp.frequency.exponentialRampToValueAtTime(7000, now + LAND);
+        const ag = ctx.createGain();
+        ag.gain.setValueAtTime(0.0001, now);
+        ag.gain.linearRampToValueAtTime(0.035, now + LAND - 0.05);
+        ag.gain.linearRampToValueAtTime(0.008, now + LAND + 0.3);
+        ag.gain.linearRampToValueAtTime(0.0001, now + 2.6);
+        air.connect(hp); hp.connect(ag); ag.connect(mix);
+        air.start(now); air.stop(now + 3);
+
+        // ---- destello leve al llegar (cuando el logo se asienta) ----
+        [[1760, -0.3, 0.035], [2637.02, 0.3, 0.02]].forEach(([f, p, a]) => {
+          const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+          const sg = ctx.createGain();
+          sg.gain.setValueAtTime(0.0001, now + LAND);
+          sg.gain.linearRampToValueAtTime(a, now + LAND + 0.02);
+          sg.gain.exponentialRampToValueAtTime(0.0001, now + LAND + 2.2);
+          const pp = pan(p);
+          o.connect(sg); sg.connect(pp); pp.connect(mix);
+          o.start(now + LAND); o.stop(now + LAND + 2.3);
+        });
+
+        setTimeout(() => { try { ctx.close(); } catch {} }, (END + 1.5) * 1000);
+      } catch (e) {}
+    }
+
+    function enterNirLogo() {
+      const nir = document.getElementById('nir-wrap');
+      if (!nir || nir.classList.contains('enter')) return;
+      nir.classList.add('enter');
+      // el sonido y la animación empiezan a la vez (el sonido lleva 30 ms de margen interno)
+      playGbChime();
+    }
+
+    window.addEventListener('load', () => {
+      // pequeño retardo para que se aprecie la entrada
+      setTimeout(enterNirLogo, 120);
+    });
+  </script>
+</body>
+</html>

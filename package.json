@@ -1,0 +1,109 @@
+{
+  "name": "easy-game-developer",
+  "version": "0.1.62",
+  "description": "Easy Game Developer - motor de juegos 3D con terrenos modulares (Electron + three.js)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "dist:win": "electron-builder --win nsis portable --publish never",
+    "build:web": "node tools/build-web.mjs"
+  },
+  "dependencies": {
+    "three": "^0.170.0",
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.24.0"
+  },
+  "build": {
+    "appId": "com.nerdsinroom.easygamedeveloper",
+    "productName": "Easy Game Developer",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "updater.js",
+      "ai.js",
+      "exporter.js",
+      "github.js",
+      "model-search.js",
+      "sound-search.js",
+      "package.json",
+      "src/**/*",
+      "maps/**/*",
+      "herramientas/**/*",
+      "pencil/**/*"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "egdg",
+        "name": "Juego de Easy Game Developer",
+        "description": "Juego de Easy Game Developer",
+        "icon": "egdg",
+        "role": "Editor"
+      },
+      {
+        "ext": "gdeg",
+        "name": "Juego de Easy Game Developer (formato anterior)",
+        "description": "Juego de Easy Game Developer",
+        "icon": "egdg",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "EasyGameDeveloper-${version}-Windows-Portable.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Easy Game Developer",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh",
+      "installerLanguages": [
+        "es_ES"
+      ],
+      "language": "3082",
+      "artifactName": "EasyGameDeveloper-${version}-Windows-Instalador.exe"
+    },
+    "extraResources": [
+      {
+        "from": "node_modules/three",
+        "to": "three",
+        "filter": [
+          "package.json",
+          "build/**/*",
+          "examples/jsm/**/*"
+        ]
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "jirohn",
+        "repo": "Easy-Game-Developer",
+        "releaseType": "release"
+      }
+    ]
+  }
+}
